@@ -1,0 +1,16 @@
+[Unit]
+Description=Digital Avatar Studio (HeyGen-like MiniMax-H3 ref2va UI) on :8190
+After=network.target comfyui-h3.service
+
+[Service]
+Environment=COMFYUI_URL=http://127.0.0.1:8188
+Environment=COMFYUI_DIR=/mnt/raid10/gwwang/ComfyUI
+Environment=AVATAR_DATA_DIR=/mnt/raid10/gwwang/digital_avatar_data
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WorkingDirectory=%h/workspace/digital_avatar
+ExecStart=/mnt/raid10/gwwang/ComfyUI/.venv/bin/uvicorn backend.app:app --host 0.0.0.0 --port 8190
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
