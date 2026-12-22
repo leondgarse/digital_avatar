@@ -42,10 +42,7 @@ def normalize_video(src: Path, dst: Path, thumb_dst: Path, max_seconds: float = 
         "-vf", "fps=24,scale='min(1280,iw)':-2:flags=lanczos",
         "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
     ]
-    if info["has_audio"]:
-        cmd += ["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k"]
-    else:
-        cmd += ["-an"]
+    cmd += ["-an"]   # its sound becomes a voice clip of its own (storage.add_avatar_asset): the model follows that far better
     cmd += ["-movflags", "+faststart", str(dst)]
     subprocess.run(cmd, check=True)
     extract_thumbnail(dst, thumb_dst)

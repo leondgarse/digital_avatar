@@ -386,6 +386,7 @@ def plan_generation(
         "CRITICAL IDENTITY, STYLE & MOOD CONSISTENCY RULES:\n"
         f"1) First, carefully inspect the attached preview image of {main_ref} to identify its exact art style (real human photo vs 2D/3D/anime/cartoon/mascot), character features, and natural demeanor.\n"
         "2) NEVER turn a cartoon, 2D illustration, anime, 3D mascot, or abstract character into a photorealistic human, and NEVER refer to the avatar by a human first name.\n"
+        "   Never name or guess the person's ethnicity, race or nationality (it changes the voice's accent): call them 'the person from' the reference tag.\n"
         "3) Produce ONE canonical `style_lock` (2-3 sentences) that will be prepended VERBATIM to EVERY chunk so style, background, lighting, locked-off tripod framing, AND facial expression/mood stay 100% IDENTICAL across all clips:\n"
         f"   - Required Mood & Expression Lock: {mood_text}\n"
         f"   - Include art style + {main_ref} face and hair + clothing + scene/lighting + locked tripod framing (zero zoom/pan) + exact facial expression/emotion lock.\n"
@@ -393,7 +394,7 @@ def plan_generation(
         f"4) The script is already split into {len(clips)} chunk(s), given below in order. Output exactly {len(clips)} item(s) in `chunks`, one for each; do not split, merge or change the words.\n"
         "5) For EACH chunk in `chunks`, output:\n"
         "   - `action`: 1-2 sentences of lively presenter body language matching the locked mood (expressive head tilts, natural blinking, graceful arm/hand gestures, flowing hair/fabric) — NEVER contradict the locked expression (e.g. do NOT add 'smiling' if the locked mood is serious/intense!).\n"
-        "Return strict JSON with keys: 'style_lock' (string) and 'chunks' (list of objects with 'action')."
+        "Return strict JSON with keys: 'style_lock' (string), 'voice' (string: the accent, language and way of speaking the User Direction asks for, in its own words; empty if it asks for none) and 'chunks' (list of objects with 'action')."
     )
 
     user_msg = (
@@ -432,10 +433,11 @@ def plan_generation(
             raise ValueError("Empty chunks from Gemini")
         plans: list[ChunkPlan] = []
         voice_clause = (
-            f" in the exact voice of {tags['primary_voice_tag']}"
+            f" in the exact voice and accent of {tags['primary_voice_tag']}"
             if tags["primary_voice_tag"]
             else ""
         )
+        manner = str(parsed.get("voice") or "").strip().rstrip(".")
         for idx, (chunk_script, est) in enumerate(clips):   # our split and lengths; the planner only adds the acting
             item = raw_list[idx] if idx < len(raw_list) and isinstance(raw_list[idx], dict) else {}
             dur = float(requested_duration) if requested_duration and len(clips) == 1 else est
@@ -450,7 +452,7 @@ def plan_generation(
                 prompt_parts.append(action)
             if chunk_script and chunk_script not in action:
                 prompt_parts.append(
-                    f'Audio: Clear studio voice{voice_clause} with synchronized lip movement, saying: "{chunk_script}"'
+                    f'Audio: Clear studio voice{voice_clause}{f" ({manner})" if manner else ""} with synchronized lip movement, saying: "{chunk_script}"'
                 )
             chunk_prompt = _ensure_no_text_rule(" ".join(prompt_parts))
             plans.append(

@@ -7,8 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from .config import AVATARS_DIR, JOBS_DIR, VIDEOS_DIR, ensure_dirs
-from .media import normalize_audio, normalize_image, normalize_video
+from .config import AVATARS_DIR, DATA_DIR, JOBS_DIR, VIDEOS_DIR, ensure_dirs
+from .media import normalize_audio, normalize_image, normalize_video, probe_media
 from .models import Avatar, AvatarAsset, GenerationJob
 
 
@@ -88,6 +88,9 @@ def delete_avatar(avatar_id: str) -> bool:
     return True
 
 
+FROM_VIDEO = "Voice from "   # original_name of a voice clip cut from an uploaded video
+
+
 def add_avatar_asset(avatar_id: str, kind: str, original_name: str, raw_bytes: bytes) -> AvatarAsset:
     avatar = get_avatar(avatar_id)
     if not avatar:
@@ -138,6 +141,15 @@ def add_avatar_asset(avatar_id: str, kind: str, original_name: str, raw_bytes: b
                 thumbnail=f"avatars/{avatar_id}/{thumb_name}",
             )
             avatar.videos.append(asset)
+            if not avatar.audios and probe_media(tmp_path).get("has_audio"):
+                voice_id = uuid.uuid4().hex[:8]
+                voice_file = f"aud_{voice_id}.wav"
+                voice = normalize_audio(tmp_path, d / voice_file)
+                avatar.audios.append(AvatarAsset(
+                    id=voice_id, kind="audio", filename=voice_file, original_name=FROM_VIDEO + original_name,
+                    rel_path=f"avatars/{avatar_id}/{voice_file}", has_audio=True,
+                    duration=round(float(voice.get("duration") or 0.0), 2),
+                ))
         elif kind == "audio":
             filename = f"aud_{asset_id}.wav"
             dst = d / filename
@@ -151,6 +163,10 @@ def add_avatar_asset(avatar_id: str, kind: str, original_name: str, raw_bytes: b
                 has_audio=True,
                 duration=round(float(info.get("duration") or 0.0), 2),
             )
+            # a voice the user gives replaces the one taken from a video
+            for old in [x for x in avatar.audios if x.original_name.startswith(FROM_VIDEO)]:
+                (DATA_DIR / old.rel_path).unlink(missing_ok=True)
+                avatar.audios.remove(old)
             avatar.audios.append(asset)
         else:
             raise ValueError(f"Unsupported asset kind: {kind}")
