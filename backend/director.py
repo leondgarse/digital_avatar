@@ -147,7 +147,16 @@ NO_TEXT_RULE = (
 )
 
 
+# Told to "finish mid-flow", the model filled the spare moment at a clip's end with words of its own.
+ONLY_SCRIPT_RULE = (
+    "The quoted words are the only speech: say them once, exactly, then close the mouth and stay silent, "
+    "looking at the camera, until the clip ends."
+)
+
+
 def _ensure_no_text_rule(prompt: str) -> str:
+    if 'saying: "' in prompt and ONLY_SCRIPT_RULE not in prompt:
+        prompt = prompt.rstrip() + "\n\n" + ONLY_SCRIPT_RULE
     if "no subtitles, no logos, no watermarks" in prompt.lower():
         return prompt
     return prompt.rstrip() + "\n\n" + NO_TEXT_RULE
@@ -180,12 +189,12 @@ def _build_deterministic_prompt(
         if chunk_idx == 0:
             lines.append(
                 f"Continuity (Part 1 of {total_chunks}): This is the opening segment of a continuous speech that continues directly into the next clip. "
-                "Maintain a steady locked camera and consistent pose; do NOT wave goodbye, pause awkwardly, or fade out at the end."
+                "Maintain a steady locked camera and consistent pose; do NOT wave goodbye or fade out at the end."
             )
         elif chunk_idx < total_chunks - 1:
             lines.append(
                 f"Continuity (Part {chunk_idx + 1} of {total_chunks}): Direct mid-speech continuation from the previous clip, continuing directly into the next clip. "
-                "Keep the exact same locked camera, background, lighting, and posture; start speaking immediately without resetting pose and end mid-flow."
+                "Keep the exact same locked camera, background, lighting, and posture; start speaking immediately without resetting pose."
             )
         else:
             lines.append(
@@ -228,7 +237,7 @@ def inject_runtime_continuity(
 
     if chunk_idx == 0:
         additions.append(
-            f"[Seamless Transition — Part 1 of {total_chunks}]: Maintain a steady, locked camera framing and finish speaking with forward energy—do NOT conclude, wave goodbye, or fade out, as the next clip continues immediately."
+            f"[Seamless Transition — Part 1 of {total_chunks}]: Maintain a steady, locked camera framing; do NOT wave goodbye or fade out."
         )
     else:
         if has_prev_frame_ref:
@@ -245,7 +254,7 @@ def inject_runtime_continuity(
             )
         if chunk_idx < total_chunks - 1:
             additions.append(
-                "Finish mid-flow with steady energy—do NOT pause awkwardly or sign off, as the next segment continues directly."
+                "Keep the pose steady at the end; do NOT sign off."
             )
         else:
             additions.append(
@@ -289,7 +298,7 @@ def prepare_guided_ref2va_continuation_prompt(
         cont_note += f' Audio: right after {overlap_sec + 0.04:.2f}s, the exact same voice clearly speaks: "{chunk_script.strip()}"'
 
     if chunk_idx < total_chunks - 1:
-        cont_note += " Finish mid-flow ready for the next clip."
+        cont_note += " Keep the pose steady at the end."
     else:
         cont_note += " Finish cleanly while keeping the exact same facial expression and mood (do NOT shift mood or force a smile)."
 
@@ -321,7 +330,7 @@ def prepare_fl2va_continuation_prompt(
         cont_note += f' Audio: right after {overlap_sec + 0.04:.2f}s, the exact same voice clearly speaks: "{chunk_script.strip()}"'
 
     if chunk_idx < total_chunks - 1:
-        cont_note += " Finish mid-flow ready for the next clip."
+        cont_note += " Keep the pose steady at the end."
     else:
         cont_note += " Conclude naturally with a warm closing expression."
 

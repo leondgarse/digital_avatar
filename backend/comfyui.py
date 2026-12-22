@@ -30,11 +30,11 @@ from .models import Avatar
 
 
 def snap_h3_length(seconds: float) -> int:
-    """Snap duration (seconds at 24fps) to MiniMax-H3's 17k + 5 frame grid."""
+    """Snap duration (seconds at 24fps) to MiniMax-H3's 17k + 5 frame grid: up, unless it is only the clip's 0.2 s of
+    breath (5 frames) over the length below. Spare time at the end gets filled with made-up words."""
     raw = max(5, round(seconds * 24))
-    rem = raw % 17
-    if rem != 5:
-        raw += (5 - rem) % 17
+    over = (raw - 5) % 17
+    raw += -over if over <= 5 else 17 - over
     return max(22, min(362, raw))
 
 
