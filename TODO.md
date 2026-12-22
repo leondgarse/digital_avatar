@@ -3,18 +3,24 @@
 HeyGen-like AI avatar web app powered by MiniMax-H3 `ref2va` on ComfyUI and Gemini AI Director; service config and architecture live in `README.md`.
 
 ## Next
-- [ ] **Lock down ComfyUI and add auth for Digital Avatar Studio.** Bind `comfyui-h3.service` to `127.0.0.1:8188` so clients cannot bypass FastAPI moderation, and add authentication plus rate limits on `:8190`.
+- [ ] **Check each clip's speech against the script.** After a render, transcribe the clip, compare it with its script, cut extra words at the end, and render again when words are missing, added or repeated (at most twice, then say so on the video).
+  - Why: 22 Dec, our GPU, one 32-word English script, three seeds: one clean, one with an added sentence at the end, one with two words repeated. Clip lengths and prompts are already tightened (`c987e33`, `f5e58ee`). MiniMax's API said every word right in 4 of 4.
+  - Next: pick the speech recognition this server can reach, on our own machines, since clips can carry a real person's voice; keep the transcript on the job.
+- [ ] **Logins and private files (before a customer uses it).** Bind `comfyui-h3.service` to `127.0.0.1:8188` so clients cannot bypass FastAPI moderation, and add accounts plus rate limits on `:8190`. Each account sees only its own avatars and videos; `/media` must check that too (it serves the whole data folder to anyone now, `minimax_usage.json` included).
   - Why: Exposing `:8188` on `0.0.0.0` lets callers skip input/output guardrails; auth ties uploads and renders to accountable users.
 - [ ] **Add input moderation gate for uploads, scripts, and directions.** Implement `backend/moderation.py` to screen uploaded avatar photos/video frames (local NSFW classifier such as NudeNet or Falconsai) and script/direction text (Gemini safety or local Guard model on `llama-router :8080`) for NSFW, CSAM, fraud/impersonation, hate speech, violence, and illegal content.
   - Why: Must block abusive inputs before disk storage or GPU scheduling; raise a hard `ContentPolicyError` (HTTP 400) with no fallback to `_build_deterministic_prompt` in `backend/director.py`.
 - [ ] **Add post-generation output NSFW keyframe check.** Sample 1–2 fps keyframes from rendered MP4s in `backend/app.py` before moving outputs to `videos/` and exposing `/media/videos/<job_id>.mp4`; quarantine/delete flagged clips.
   - Why: Diffusion models can still hallucinate unsafe visuals from benign-looking prompts.
-- [ ] **Add consent verification for face and voice cloning.** Require a one-time spoken consent recording reading a random phrase before activating a user avatar/voice clone in multi-user deployments, verified via ASR + face embedding + speaker embedding similarity, plus minor/public-figure checks.
+- [ ] **Consent step for faces and voices (before a customer uses it).** First version: on upload, the user confirms that the person agreed, kept with the avatar (who, when), and again before a real person goes to the paid API. Then require a one-time spoken consent recording reading a random phrase before activating a user avatar/voice clone in multi-user deployments, verified via ASR + face embedding + speaker embedding similarity, plus minor/public-figure checks.
   - Why: Non-consensual impersonation (NCII, scams, public figures) is the primary legal risk for avatar/voice cloning apps.
+
+- [ ] **MiniMax API: scripts over 15 s, and uploads kept.** Split a long script into takes and join them, as for our own renders; offer the API when no GPU has 26 GB free; read how long MiniMax keeps uploaded photos and voices, and put that in the note by "Made by".
 
 ## Later
 - [ ] **Add provenance watermarking and audit logging.** Embed C2PA Content Credentials (`c2patool`) and/or invisible audio watermarks (e.g. AudioSeal) in `backend/media.py`, optional visible `AI Generated` badge for unverified tiers, and structured audit logs (`user_id`, `avatar_id`, script hash, moderation verdict, timestamp).
 - [ ] **Add optional 1080p/fast preview presets and multi-GPU worker support.** Add a fast `768x448` preview preset in `backend/config.py` and allow parallel ComfyUI workers across free A100 GPUs.
 
 ## Done
+- [x] **MiniMax H3 paid API as a second renderer; each video names its model.** One take of up to 15 s, 150 s a day, never the default, a note on what leaves the server; videos with black bars are flagged. — 575a688, 525b67b, b46bc42 (2026-12-22)
 - [x] **Build and deploy Digital Avatar Studio MVP on DGX.** Built FastAPI backend + HeyGen-style SPA (`backend/`, `frontend/`), `ref2va` + 5-frame `MiniMaxH3AddGuide` continuation, Chunk-0 `<Audio 1>` voice lock, canonical cross-clip `style_lock` + mood selector, auto GPU switching, and `digital-avatar.service` on `:8190` + PyTorch `cu130` (`cuda-compat-13-0`). — deployed on `hpc-slab-dgx1` (2026-12-21)
