@@ -9,7 +9,7 @@ from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .comfyui import (
@@ -422,5 +422,9 @@ if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
     @app.get("/")
-    def serve_index() -> FileResponse:
-        return FileResponse(str(FRONTEND_DIR / "index.html"))
+    def serve_index() -> HTMLResponse:
+        """The page, its files' addresses stamped with their change time: a browser kept an old stylesheet for hours."""
+        html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+        for name in ("styles.css", "app.js"):
+            html = html.replace(f"/static/{name}", f"/static/{name}?v={int((FRONTEND_DIR / name).stat().st_mtime)}")
+        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
