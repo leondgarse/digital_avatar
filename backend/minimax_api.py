@@ -80,6 +80,8 @@ def build_request(avatar: Avatar, script: str, direction: str, mood: str, aspect
     if avatar.audios:
         refs.append(("audio", "reference_audio", avatar.audios[0]))
         text += "Voice, timbre and accent follow reference audio 1. "
+    shape = {"9:16": "tall", "1:1": "square"}.get(RATIOS.get(aspect_ratio, "16:9"), "wide")
+    text += f"The scene fills the whole {shape} frame from edge to edge, with no black bars or borders. "
     text += "Locked tripod camera, one continuous shot, no text, no subtitles, no music. "
     text += f'The character says exactly this, once, and nothing else: "{script.strip()}"' if script.strip() else "Nobody speaks."
     content = [{"type": "text", "text": text}]

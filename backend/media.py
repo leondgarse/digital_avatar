@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Optional
@@ -23,6 +24,18 @@ def probe_media(path: Path) -> dict:
     dur = float(data.get("format", {}).get("duration") or 0.0)
     v = next((s for s in streams if s.get("codec_type") == "video"), {})
     return {"duration": dur, "has_audio": has_audio, "has_video": has_video, "width": v.get("width"), "height": v.get("height")}
+
+
+def has_black_bars(path: Path) -> bool:
+    """Whether over 5% of the width or height is black at the edges all through (the paid API draws bars at times)."""
+    info = probe_media(path)
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(path), "-vf", "cropdetect=24:2:0", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    crops = re.findall(r"crop=(\d+):(\d+):", log)
+    if not crops or not info["width"]:
+        return False
+    w, h = map(int, crops[-1])   # reset=0: the largest area seen so far
+    return w < info["width"] * 0.95 or h < info["height"] * 0.95
 
 
 def normalize_image(src: Path, dst: Path, max_side: int = 2048) -> None:

@@ -27,7 +27,7 @@ from .director import (
     plan_generation,
     prepare_guided_ref2va_continuation_prompt,
 )
-from .media import extract_audio_clip, extract_tail_clip, extract_thumbnail, stitch_and_finalize
+from .media import extract_audio_clip, extract_tail_clip, extract_thumbnail, has_black_bars, stitch_and_finalize
 from .models import (
     Avatar,
     ChunkStatus,
@@ -302,7 +302,8 @@ def _run_minimax_job(job_id: str, req: GenerateRequest, seconds: int) -> None:
         extract_thumbnail(final, thumb)
         job.chunks[0].status = "completed"
         job.chunks[0].progress = 1.0
-        job.status, job.progress, job.message = "completed", 1.0, "Completed"
+        job.status, job.progress = "completed", 1.0
+        job.message = "Completed, but with black bars at the edges: generate it again" if has_black_bars(final) else "Completed"
         job.output_video, job.thumbnail = f"videos/{final.name}", f"videos/{thumb.name}"
         job.width, job.height = info.get("width") or job.width, info.get("height") or job.height
         job.duration = round(float(info.get("duration") or 0.0), 2)
