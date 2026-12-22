@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import minimax_api
 from .comfyui import (
     build_fl2va_continuation_workflow,
     build_ref2va_workflow,
@@ -266,6 +267,56 @@ def _execute_job(job_id: str, req: GenerateRequest) -> None:
     save_job(job)
 
 
+def _run_minimax_job(job_id: str, req: GenerateRequest, seconds: int) -> None:
+    """One job through the paid API, in a thread of its own: it needs no GPU, so it does not wait for one."""
+    job = get_job(job_id)
+    if not job:
+        return
+    raw = VIDEOS_DIR / f"{job_id}_raw.mp4"
+    started = False
+    try:
+        avatar = get_avatar(req.avatar_id)
+        if not avatar:
+            raise RuntimeError("Avatar no longer exists")
+        body = minimax_api.build_request(avatar, req.script, req.direction, req.mood, req.aspect_ratio, seconds)
+        job.status = "running"
+        job.message = "Sending to MiniMax..."
+        job.progress = 0.05
+        job.chunks = [ChunkStatus(index=0, prompt=body["content"][0]["text"], duration=seconds, status="running")]
+        save_job(job)
+        task = minimax_api.start(body)
+        started = True
+        job.chunks[0].comfy_prompt_id = task
+
+        def on_status(sec: float) -> None:
+            if get_job(job_id):   # deleted meanwhile: do not write it back
+                job.message = f"MiniMax is rendering ({int(sec)} s, usually about 5 minutes)..."
+                job.progress = min(0.95, 0.05 + sec / 360)
+                save_job(job)
+
+        minimax_api.wait(task, raw, on_status)
+        if not get_job(job_id):
+            return
+        final, thumb = VIDEOS_DIR / f"{job_id}.mp4", VIDEOS_DIR / f"{job_id}_thumb.jpg"
+        info = stitch_and_finalize([raw], final, upscale_1080p=req.upscale_1080p, aspect_ratio=req.aspect_ratio)
+        extract_thumbnail(final, thumb)
+        job.chunks[0].status = "completed"
+        job.chunks[0].progress = 1.0
+        job.status, job.progress, job.message = "completed", 1.0, "Completed"
+        job.output_video, job.thumbnail = f"videos/{final.name}", f"videos/{thumb.name}"
+        job.width, job.height = info.get("width") or job.width, info.get("height") or job.height
+        job.duration = round(float(info.get("duration") or 0.0), 2)
+        save_job(job)
+    except Exception as e:
+        if not started:
+            minimax_api.book(-seconds)
+        if get_job(job_id):
+            job.status, job.error, job.message = "failed", str(e), f"Failed: {e}"
+            save_job(job)
+    finally:
+        raw.unlink(missing_ok=True)
+
+
 def _cleanup_orphaned_jobs() -> None:
     for job in list_jobs():
         if job.status in ("queued", "planning", "running", "stitching"):
@@ -286,6 +337,7 @@ def api_health() -> dict:
         "status": "ok",
         "comfyui": check_comfyui_health(),
         "aspect_presets": ASPECT_PRESETS,
+        "minimax": bool(minimax_api.api_key()),
     }
 
 
@@ -371,6 +423,18 @@ def api_generate(req: GenerateRequest) -> GenerationJob:
     if not (avatar.images or avatar.videos):
         raise HTTPException(status_code=400, detail="Upload at least one photo or video to this avatar first")
 
+    seconds = 0
+    if req.engine == "minimax":
+        if not minimax_api.api_key():
+            raise HTTPException(status_code=400, detail="MiniMax is not set up on this server")
+        if not req.script.strip():
+            raise HTTPException(status_code=400, detail="Write a script first")
+        try:
+            seconds = minimax_api.clip_seconds(req.script, req.duration)
+            minimax_api.book(seconds)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     w, h = ASPECT_PRESETS.get(req.aspect_ratio, ASPECT_PRESETS["16:9"])
     now = datetime.now(timezone.utc).isoformat()
     job = GenerationJob(
@@ -385,11 +449,15 @@ def api_generate(req: GenerateRequest) -> GenerationJob:
         height=h,
         turbo_mode=req.turbo_mode,
         upscale_1080p=req.upscale_1080p,
+        model=minimax_api.MODEL_NAME if req.engine == "minimax" else "",
         created_at=now,
         updated_at=now,
     )
     save_job(job)
-    _job_queue.put((job.id, req))
+    if req.engine == "minimax":
+        threading.Thread(target=_run_minimax_job, args=(job.id, req, seconds), daemon=True).start()
+    else:
+        _job_queue.put((job.id, req))
     return job
 
 

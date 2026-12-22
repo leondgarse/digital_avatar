@@ -21,7 +21,8 @@ def probe_media(path: Path) -> dict:
     has_audio = any(s.get("codec_type") == "audio" for s in streams)
     has_video = any(s.get("codec_type") == "video" for s in streams)
     dur = float(data.get("format", {}).get("duration") or 0.0)
-    return {"duration": dur, "has_audio": has_audio, "has_video": has_video}
+    v = next((s for s in streams if s.get("codec_type") == "video"), {})
+    return {"duration": dur, "has_audio": has_audio, "has_video": has_video, "width": v.get("width"), "height": v.get("height")}
 
 
 def normalize_image(src: Path, dst: Path, max_side: int = 2048) -> None:

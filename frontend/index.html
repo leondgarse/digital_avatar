@@ -141,6 +141,13 @@
                   <input type="text" id="input-title" placeholder="e.g. Product Intro v1" />
                 </label>
                 <label class="field">
+                  <span>Made by</span>
+                  <select id="input-engine">
+                    <option value="local" selected>Our GPU: MiniMax H3 Turbo</option>
+                    <option value="minimax" disabled>MiniMax H3, paid API (up to 15 s)</option>
+                  </select>
+                </label>
+                <label class="field">
                   <span>Aspect Ratio</span>
                   <select id="input-aspect">
                     <option value="16:9" selected>16:9 Landscape (960×544)</option>
@@ -168,6 +175,11 @@
                   <input type="number" id="input-seed" placeholder="Random" />
                 </label>
               </div>
+
+              <p class="engine-note hidden" id="engine-note">
+                This sends the avatar's photo and voice to MiniMax, an outside company. Use a real person's only with
+                their agreement. About $0.08 per second of video, 5 minutes to render.
+              </p>
 
               <div class="toggles">
                 <label class="toggle">

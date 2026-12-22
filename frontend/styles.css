@@ -221,6 +221,15 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); }
   white-space: nowrap;
 }
 
+.engine-note {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+}
+
 .model-tag {
   display: inline-block;
   font-size: 11px;

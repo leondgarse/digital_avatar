@@ -57,6 +57,7 @@ class GenerateRequest(BaseModel):
     direction: str = ""
     mood: str = "auto"
     custom_prompt: Optional[str] = None
+    engine: Literal["local", "minimax"] = "local"
     aspect_ratio: str = "16:9"
     duration: Optional[float] = None
     turbo_mode: bool = True

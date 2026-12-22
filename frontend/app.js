@@ -240,6 +240,7 @@ async function refreshHealth() {
   try {
     const h = await api("/api/health");
     const c = h.comfyui || {};
+    $("#input-engine").options[1].disabled = !h.minimax;
     const dot = $("#health-dot");
     dot.className = "dot " + (c.online && c.ref2va_ready ? "dot-ok" : c.online ? "dot-warn" : "dot-err");
     if (!c.online) {
@@ -531,6 +532,7 @@ $("#btn-generate").addEventListener("click", async () => {
         mood: $("#input-mood").value,
         aspect_ratio: $("#input-aspect").value,
         duration: durVal ? Number(durVal) : null,
+        engine: $("#input-engine").value,
         turbo_mode: $("#input-turbo").checked,
         use_gemini: $("#input-gemini").checked,
         upscale_1080p: $("#input-upscale").checked,
@@ -548,6 +550,15 @@ $("#btn-generate").addEventListener("click", async () => {
 });
 
 $("#btn-refresh-jobs").addEventListener("click", refreshJobs);
+
+/* The paid API takes no steps, seed or director: grey out what it does not use, and say what leaves the server. */
+function syncEngine() {
+  const paid = $("#input-engine").value === "minimax";
+  $("#engine-note").classList.toggle("hidden", !paid);
+  ["#input-turbo", "#input-gemini", "#input-seed"].forEach((q) => ($(q).disabled = paid));
+}
+$("#input-engine").addEventListener("change", syncEngine);
+syncEngine();
 
 /* Init & Polling */
 async function init() {
