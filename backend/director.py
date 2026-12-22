@@ -63,43 +63,69 @@ def describe_avatar_tags(avatar: Avatar) -> dict:
     }
 
 
+# A clip must be full of words: with a second or more to spare the video model makes up speech to fill it. So a clip's
+# length comes from its words, at the pace the model speaks (measured on its own output), never from the planner.
+WORDS_PER_SEC = 2.8
+CJK_PER_SEC = 4.9
+MIN_CLIP_SEC = 4.0
+MAX_CLIP_SEC = 10.0
+
+_CJK = r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]"
+
+
+def _speech_seconds(text: str) -> float:
+    cjk = len(re.findall(_CJK, text))
+    words = len(re.findall(r"[^\W_]+(?:['’.-][^\W_]+)*", re.sub(_CJK, " ", text)))
+    return cjk / CJK_PER_SEC + words / WORDS_PER_SEC
+
+
 def estimate_speech_seconds(script: str) -> float:
-    text = script.strip()
-    if not text:
+    """The clip length for a script: its speech plus a short breath, not below the shortest clip."""
+    if not script.strip():
         return 5.0
-    cjk_chars = len(re.findall(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", text))
-    non_cjk = re.sub(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", " ", text)
-    words = len([w for w in non_cjk.split() if w.strip()])
-    est = (cjk_chars / 3.8) + (words / 2.4) + 1.0
-    return max(5.0, round(est, 1))
+    return max(MIN_CLIP_SEC, round(_speech_seconds(script) + 0.2, 1))
 
 
-def split_script_fallback(script: str, max_chunk_sec: float = 9.0) -> list[tuple[str, float]]:
+def _pieces(text: str, max_sec: float) -> list[str]:
+    """Sentences; one too long for a clip is cut at commas, and one still too long between words (or CJK characters)."""
+    out = [text]
+    for cut in (r"(?<=[.!?])\s+|(?<=[。！？])\s*|\n+", r"(?<=[,;:])\s+|(?<=[，；：、])\s*", rf"\s+|(?<={_CJK})(?={_CJK})"):
+        out = [q.strip() for p in out for q in ([p] if _speech_seconds(p) + 0.2 <= max_sec else re.split(cut, p))
+               if q and q.strip()]
+    return out
+
+
+def _join(parts: list[str]) -> str:
+    text = ""
+    for p in parts:
+        cjk_seam = text and (re.match(_CJK + r"|[，。！？；：、]", text[-1]) and re.match(_CJK, p))
+        text += p if not text or cjk_seam else " " + p
+    return text
+
+
+def split_script(script: str, max_sec: float = MAX_CLIP_SEC) -> list[tuple[str, float]]:
+    """The script in as few clips as fit, as equal in length as its sentences allow: [(words, seconds)]."""
     text = script.strip()
     if not text:
         return [("", 5.0)]
-    total = estimate_speech_seconds(text)
-    if total <= max_chunk_sec:
-        return [(text, min(10.0, max(5.0, math.ceil(total))))]
-
-    # Split on sentence boundaries (English & CJK)
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?。！？\n])\s*", text) if s.strip()]
-    if len(sentences) <= 1:
-        # Hard split by clauses/words if a single giant sentence
-        sentences = [s.strip() for s in re.split(r"(?<=[,;，；])\s*", text) if s.strip()]
-
-    chunks: list[tuple[str, float]] = []
-    buf = ""
-    for sent in sentences:
-        candidate = f"{buf} {sent}".strip() if buf else sent
-        if buf and estimate_speech_seconds(candidate) > max_chunk_sec:
-            chunks.append((buf, min(10.0, max(5.0, math.ceil(estimate_speech_seconds(buf))))))
-            buf = sent
-        else:
-            buf = candidate
-    if buf:
-        chunks.append((buf, min(10.0, max(5.0, math.ceil(estimate_speech_seconds(buf))))))
-    return chunks
+    pieces = _pieces(text, max_sec)
+    n = len(pieces)
+    # best[i] = (clips, sum of squared lengths, where the last clip starts) for the first i pieces
+    best: list[tuple] = [(0, 0.0, 0)] + [(math.inf, math.inf, 0)] * n
+    for i in range(1, n + 1):
+        for j in range(i - 1, -1, -1):
+            sec = _speech_seconds(" ".join(pieces[j:i]))
+            if sec + 0.2 > max_sec and j < i - 1:
+                break
+            cand = (best[j][0] + 1, best[j][1] + sec * sec, j)
+            if cand[:2] < best[i][:2]:
+                best[i] = cand
+    cuts, i = [], n
+    while i:
+        cuts.append((best[i][2], i))
+        i = best[i][2]
+    clips = [_join(pieces[j:i]) for j, i in reversed(cuts)]
+    return [(c, min(max_sec, estimate_speech_seconds(c))) for c in clips]
 
 
 MOOD_PRESETS = {
@@ -255,7 +281,7 @@ def prepare_guided_ref2va_continuation_prompt(
     cont_note = (
         f"Seamless continuation (part {chunk_idx + 1} of {total_chunks}): "
         f"the first {overlap_sec:.2f}s are anchored from the previous clip; continue smoothly out of that exact pose, facial expression, mood, and locked tripod framing with zero jump, "
-        f"while strictly preserving the crisp original face, delicate natural lips, and exact art style of <Picture 1>.{voice_clause}"
+        f"while strictly preserving the crisp original face, delicate natural lips, and exact art style of {tags['primary_visual_tags'][0] if tags['primary_visual_tags'] else 'the reference'}.{voice_clause}"
     )
     if chunk_script.strip() and chunk_script.strip() in cleaned:
         cont_note += f" Begin speaking the dialogue cleanly right after {overlap_sec + 0.04:.2f}s, pronouncing every opening word clearly."
@@ -303,9 +329,11 @@ def prepare_fl2va_continuation_prompt(
 
 
 def _encode_preview_image(avatar: Avatar) -> Optional[str]:
-    if not avatar.images:
+    asset = (avatar.images or avatar.videos or [None])[0]
+    rel = asset and (asset.rel_path if asset.kind == "image" else asset.thumbnail)
+    if not rel:
         return None
-    img_path = DATA_DIR / avatar.images[0].rel_path
+    img_path = DATA_DIR / rel
     if not img_path.exists():
         return None
     img = Image.open(img_path).convert("RGB")
@@ -326,14 +354,17 @@ def plan_generation(
     tags = describe_avatar_tags(avatar)
     mood_text = _mood_directive(mood)
     api_key = get_gemini_api_key() if use_gemini else ""
+    clips = split_script(script)
+    main_ref = tags["primary_visual_tags"][0] if tags["primary_visual_tags"] else "the reference"   # a video-only avatar has no <Picture 1>
+    mood_text = mood_text.replace("<Picture 1>", main_ref)
 
     if not api_key:
-        raw_chunks = split_script_fallback(script)
-        style_lock = f"{direction.strip() or 'Consistent framing and lighting matching <Picture 1>.'} Mood & Expression Lock: {mood_text}"
+        raw_chunks = clips
+        style_lock = f"{direction.strip() or 'Consistent framing and lighting matching ' + main_ref + '.'} Mood & Expression Lock: {mood_text}"
         plans = []
         for idx, (chunk_script, est_dur) in enumerate(raw_chunks):
             dur = requested_duration if (requested_duration and len(raw_chunks) == 1) else est_dur
-            dur = max(5.0, min(10.0, float(dur)))
+            dur = max(MIN_CLIP_SEC, min(MAX_CLIP_SEC, float(dur)))
             plans.append(
                 ChunkPlan(
                     index=idx,
@@ -348,29 +379,21 @@ def plan_generation(
 
     vis_list = ", ".join(tags["primary_visual_tags"]) if tags["primary_visual_tags"] else "the uploaded avatar"
     voice_tag = tags["primary_voice_tag"] or "natural matching studio voice"
-    dur_hint = (
-        f"Target single-clip duration: {max(5.0, min(10.0, requested_duration)):.1f} seconds."
-        if requested_duration
-        else "Each chunk must be between 5 and 10 seconds (ideal 6-9s per chunk)."
-    )
-
     system_inst = (
         "You are an AI Video Director for a digital avatar studio powered by MiniMax-H3 ref2va. "
         "MiniMax-H3 generates synchronized video and speech in a single forward pass using reference tags: "
         f"Visual references: [{vis_list}]; Primary voice reference: [{voice_tag}].\n"
         "CRITICAL IDENTITY, STYLE & MOOD CONSISTENCY RULES:\n"
-        "1) First, carefully inspect the attached preview image of <Picture 1> to identify its exact art style (real human photo vs 2D/3D/anime/cartoon/mascot), character features, and natural demeanor.\n"
+        f"1) First, carefully inspect the attached preview image of {main_ref} to identify its exact art style (real human photo vs 2D/3D/anime/cartoon/mascot), character features, and natural demeanor.\n"
         "2) NEVER turn a cartoon, 2D illustration, anime, 3D mascot, or abstract character into a photorealistic human, and NEVER refer to the avatar by a human first name.\n"
         "3) Produce ONE canonical `style_lock` (2-3 sentences) that will be prepended VERBATIM to EVERY chunk so style, background, lighting, locked-off tripod framing, AND facial expression/mood stay 100% IDENTICAL across all clips:\n"
         f"   - Required Mood & Expression Lock: {mood_text}\n"
-        "   - Include art style + <Picture 1> features + scene/lighting + locked tripod framing (zero zoom/pan) + exact facial expression/emotion lock.\n"
-        "4) Split the spoken script into chunks: if <=10s, output 1 chunk; if >10s, split verbatim at natural sentence boundaries into 6-9s chunks.\n"
+        f"   - Include art style + {main_ref} face and hair + clothing + scene/lighting + locked tripod framing (zero zoom/pan) + exact facial expression/emotion lock.\n"
+        "   - The User Direction decides clothing, scene, lighting and actions. Where it differs from the reference, follow the direction and state it explicitly in `style_lock`; never leave out a detail the user asked for. Take only the person's identity and art style from the reference.\n"
+        f"4) The script is already split into {len(clips)} chunk(s), given below in order. Output exactly {len(clips)} item(s) in `chunks`, one for each; do not split, merge or change the words.\n"
         "5) For EACH chunk in `chunks`, output:\n"
-        "   - `script`: exact verbatim text for this chunk.\n"
-        "   - `duration`: number between 5 and 10.\n"
         "   - `action`: 1-2 sentences of lively presenter body language matching the locked mood (expressive head tilts, natural blinking, graceful arm/hand gestures, flowing hair/fabric) — NEVER contradict the locked expression (e.g. do NOT add 'smiling' if the locked mood is serious/intense!).\n"
-        f"6) {dur_hint}\n"
-        "Return strict JSON with keys: 'style_lock' (string) and 'chunks' (list of objects with 'script', 'action', 'duration')."
+        "Return strict JSON with keys: 'style_lock' (string) and 'chunks' (list of objects with 'action')."
     )
 
     user_msg = (
@@ -378,7 +401,7 @@ def plan_generation(
         f"Reference Tags: {tags['summary']}\n"
         f"Mood Lock: {mood} — {mood_text}\n"
         f"User Direction: {direction.strip() or 'Keep the exact art style, mood, and look of the reference image, expressive talking animation facing the viewer.'}\n"
-        f"Spoken Script:\n{script.strip() or '(No spoken dialogue — silent expressive performance)'}"
+        "Spoken Script:\n" + ("\n".join(f"Chunk {n}: {words}" for n, (words, _) in enumerate(clips, 1)) if script.strip() else "(No spoken dialogue — silent expressive performance)")
     )
 
     parts: list[dict] = []
@@ -413,12 +436,10 @@ def plan_generation(
             if tags["primary_voice_tag"]
             else ""
         )
-        for idx, item in enumerate(raw_list):
-            dur = float(item.get("duration") or estimate_speech_seconds(item.get("script", "")))
-            if requested_duration and len(raw_list) == 1:
-                dur = float(requested_duration)
-            dur = max(5.0, min(10.0, round(dur, 1)))
-            chunk_script = str(item.get("script", "")).strip()
+        for idx, (chunk_script, est) in enumerate(clips):   # our split and lengths; the planner only adds the acting
+            item = raw_list[idx] if idx < len(raw_list) and isinstance(raw_list[idx], dict) else {}
+            dur = float(requested_duration) if requested_duration and len(clips) == 1 else est
+            dur = max(MIN_CLIP_SEC, min(MAX_CLIP_SEC, round(dur, 1)))
             action = str(item.get("action") or item.get("prompt") or "").strip()
 
             # Assemble every chunk from the EXACT SAME canonical style_lock + chunk action + single Audio line
