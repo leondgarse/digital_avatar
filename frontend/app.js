@@ -160,6 +160,7 @@ function renderVideosGrid() {
             <div class="muted small">${escapeHtml(job.avatar_name)} · ${job.aspect_ratio}${job.duration ? ` · ${job.duration}s` : ""}</div>
             <div><span class="model-tag" title="The model that made this video">${escapeHtml(job.model)}</span></div>
             <div class="muted small">${escapeHtml(job.message)}</div>
+            ${job.speech ? `<div class="small ${job.speech.startsWith("Speech differs") ? "speech-bad" : "muted"}">${escapeHtml(job.speech)}</div>` : ""}
             <div class="grid-footer">
               ${
                 videoUrl
@@ -218,7 +219,7 @@ function renderStage() {
     }
     $("#stage-download").href = src;
     $("#stage-download").download = `${job.title.replace(/[^a-z0-9_-]/gi, "_") || job.id}.mp4`;
-    $("#stage-meta").textContent = `${job.avatar_name} · ${job.width}×${job.height} · ${job.duration || "?"}s · ${job.model}`;
+    $("#stage-meta").textContent = `${job.avatar_name} · ${job.width}×${job.height} · ${job.duration || "?"}s · ${job.model}${job.speech ? ` · ${job.speech}` : ""}`;
   } else if (job.status === "failed") {
     vid.classList.add("hidden");
     acts.classList.add("hidden");
@@ -533,6 +534,7 @@ $("#btn-generate").addEventListener("click", async () => {
         aspect_ratio: $("#input-aspect").value,
         duration: durVal ? Number(durVal) : null,
         engine: $("#input-engine").value,
+        check_speech: $("#input-check").checked,
         turbo_mode: $("#input-turbo").checked,
         use_gemini: $("#input-gemini").checked,
         upscale_1080p: $("#input-upscale").checked,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import queue
+import random
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -12,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import minimax_api
+from . import minimax_api, speech
 from .comfyui import (
     build_fl2va_continuation_workflow,
     build_ref2va_workflow,
@@ -125,6 +126,8 @@ def _execute_job(job_id: str, req: GenerateRequest) -> None:
     ensure_comfyui_free_gpu(min_free_gb=26.0, on_status=_gpu_status)
 
     chunk_outputs: list[Path] = []
+    checks: list[speech.Check] = []
+    takes = 1 + (speech.RETRIES if req.check_speech and speech.available() else 0)
     trim_starts: list[float] = []
     n_chunks = len(job.chunks)
     cont_dir = DATA_DIR / "jobs" / f"{job.id}_continuity"
@@ -200,12 +203,34 @@ def _execute_job(job_id: str, req: GenerateRequest) -> None:
             if frac >= 0:
                 cur.chunks[idx].progress = frac
                 cur.progress = round((idx + frac) / n_chunks * 0.92, 3)
-            cur.message = f"Chunk {idx + 1}/{n_chunks}: {msg}"
+            cur.message = f"Chunk {idx + 1}/{n_chunks}{f', take {take}' if take > 1 else ''}: {msg}"
             save_job(cur)
 
-        try:
-            prompt_id, mp4_path = run_comfy_prompt(wf, on_progress=_cb)
-        except Exception as exc:
+        # Render, hear it, and render again with another seed while the words are wrong; keep the best take. Done before
+        # the next clip starts, since that one continues from this one's last frames.
+        best: Optional[speech.Check] = None
+        prompt_id, failure = "", None
+        for take in range(1, takes + 1):
+            if take > 1:
+                for node in wf.values():
+                    if "noise_seed" in node.get("inputs", {}):
+                        node["inputs"]["noise_seed"] = random.randint(1, 2**50)
+            try:
+                pid, path = run_comfy_prompt(wf, on_progress=_cb)
+            except Exception as exc:
+                failure = exc
+                break
+            if req.check_speech:
+                _cb(1.0, "Checking the speech against the script...")
+                got = speech.check_safely(path, chunk_scripts[idx] if idx < len(chunk_scripts) else "")
+            else:
+                got = speech.Check(path, checked=False)
+            if best is None or (got.checked and len(got.faults) < len(best.faults)):
+                best, prompt_id = got, pid
+            if not best.faults:
+                break
+        if best is None:
+            exc = failure
             cur = get_job(job_id)
             if cur:
                 cur.chunks[idx].status = "failed"
@@ -216,8 +241,12 @@ def _execute_job(job_id: str, req: GenerateRequest) -> None:
                 save_job(cur)
             return
 
+        mp4_path = best.path
+        checks.append(best)
         cur = get_job(job_id) or job
         cur.chunks[idx].comfy_prompt_id = prompt_id
+        cur.chunks[idx].heard = best.heard
+        cur.chunks[idx].takes = take
         cur.chunks[idx].status = "completed"
         cur.chunks[idx].progress = 1.0
         cur.chunks[idx].output_file = str(mp4_path)
@@ -264,6 +293,7 @@ def _execute_job(job_id: str, req: GenerateRequest) -> None:
     job.output_video = f"videos/{final_name}"
     job.thumbnail = f"videos/{thumb_name}"
     job.duration = round(float(info.get("duration") or 0.0), 2)
+    job.speech = speech.summary(checks) if req.script.strip() else ""
     save_job(job)
 
 
@@ -298,7 +328,13 @@ def _run_minimax_job(job_id: str, req: GenerateRequest, seconds: int) -> None:
         if not get_job(job_id):
             return
         final, thumb = VIDEOS_DIR / f"{job_id}.mp4", VIDEOS_DIR / f"{job_id}_thumb.jpg"
-        info = stitch_and_finalize([raw], final, upscale_1080p=req.upscale_1080p, aspect_ratio=req.aspect_ratio)
+        got = speech.Check(raw, checked=False)
+        if req.check_speech:   # paid: say what is wrong, never render again by itself
+            job.message = "Checking the speech against the script..."
+            save_job(job)
+            got = speech.check_safely(raw, req.script)
+        job.chunks[0].heard, job.speech = got.heard, speech.summary([got])
+        info = stitch_and_finalize([got.path], final, upscale_1080p=req.upscale_1080p, aspect_ratio=req.aspect_ratio)
         extract_thumbnail(final, thumb)
         job.chunks[0].status = "completed"
         job.chunks[0].progress = 1.0
@@ -316,6 +352,7 @@ def _run_minimax_job(job_id: str, req: GenerateRequest, seconds: int) -> None:
             save_job(job)
     finally:
         raw.unlink(missing_ok=True)
+        raw.with_name(raw.stem + "_cut.mp4").unlink(missing_ok=True)
 
 
 def _cleanup_orphaned_jobs() -> None:

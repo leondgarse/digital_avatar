@@ -64,6 +64,7 @@ class GenerateRequest(BaseModel):
     steps: Optional[int] = None
     upscale_1080p: bool = False
     use_gemini: bool = True
+    check_speech: bool = True
     seed: Optional[int] = None
 
 
@@ -74,6 +75,8 @@ class ChunkStatus(BaseModel):
     status: Literal["pending", "running", "completed", "failed"] = "pending"
     progress: float = 0.0
     comfy_prompt_id: Optional[str] = None
+    heard: str = ""   # what the speech check heard
+    takes: int = 1    # renders it took
     output_file: Optional[str] = None
     error: Optional[str] = None
 
@@ -103,6 +106,7 @@ class GenerationJob(BaseModel):
     duration: Optional[float] = None
     error: Optional[str] = None
     model: str = ""   # what made the video, shown on it
+    speech: str = ""   # the speech check's verdict, shown on it
     created_at: str
     updated_at: str
 

@@ -230,6 +230,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); }
   border-radius: 8px;
 }
 
+.speech-bad { color: var(--warn); }
+
 .model-tag {
   display: inline-block;
   font-size: 11px;
