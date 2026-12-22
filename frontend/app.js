@@ -158,6 +158,7 @@ function renderVideosGrid() {
               <span class="status-pill status-${job.status}">${job.status}</span>
             </div>
             <div class="muted small">${escapeHtml(job.avatar_name)} · ${job.aspect_ratio}${job.duration ? ` · ${job.duration}s` : ""}</div>
+            <div><span class="model-tag" title="The model that made this video">${escapeHtml(job.model)}</span></div>
             <div class="muted small">${escapeHtml(job.message)}</div>
             <div class="grid-footer">
               ${
@@ -217,7 +218,7 @@ function renderStage() {
     }
     $("#stage-download").href = src;
     $("#stage-download").download = `${job.title.replace(/[^a-z0-9_-]/gi, "_") || job.id}.mp4`;
-    $("#stage-meta").textContent = `${job.avatar_name} · ${job.width}×${job.height} · ${job.duration || "?"}s`;
+    $("#stage-meta").textContent = `${job.avatar_name} · ${job.width}×${job.height} · ${job.duration || "?"}s · ${job.model}`;
   } else if (job.status === "failed") {
     vid.classList.add("hidden");
     acts.classList.add("hidden");

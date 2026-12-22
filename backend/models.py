@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class AvatarAsset(BaseModel):
@@ -77,6 +77,10 @@ class ChunkStatus(BaseModel):
     error: Optional[str] = None
 
 
+def local_model_name(turbo: bool) -> str:
+    return f"MiniMax H3 {'Turbo, 4 steps' if turbo else '20 steps'} (our GPU)"
+
+
 class GenerationJob(BaseModel):
     id: str
     avatar_id: str
@@ -97,5 +101,12 @@ class GenerationJob(BaseModel):
     thumbnail: Optional[str] = None
     duration: Optional[float] = None
     error: Optional[str] = None
+    model: str = ""   # what made the video, shown on it
     created_at: str
     updated_at: str
+
+    @model_validator(mode="after")
+    def _name_model(self) -> "GenerationJob":
+        if not self.model:   # videos from before this was kept: all rendered here
+            self.model = local_model_name(self.turbo_mode)
+        return self
