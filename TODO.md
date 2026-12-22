@@ -15,7 +15,7 @@ HeyGen-like AI avatar web app powered by MiniMax-H3 `ref2va` on ComfyUI and Gemi
 - [ ] **Consent step for faces and voices (before a customer uses it).** First version: on upload, the user confirms that the person agreed, kept with the avatar (who, when), and again before a real person goes to the paid API. Then require a one-time spoken consent recording reading a random phrase before activating a user avatar/voice clone in multi-user deployments, verified via ASR + face embedding + speaker embedding similarity, plus minor/public-figure checks.
   - Why: Non-consensual impersonation (NCII, scams, public figures) is the primary legal risk for avatar/voice cloning apps.
 
-- [ ] **MiniMax API: scripts over 15 s, and uploads kept.** Split a long script into takes and join them, as for our own renders; offer the API when no GPU has 26 GB free; read how long MiniMax keeps uploaded photos and voices, and put that in the note by "Made by".
+- [ ] **MiniMax API: scripts over 15 s.** Split a long script into takes and join them, as for our own renders; offer the API when no GPU has 26 GB free. Uploads are stored in the United States with no fixed deletion date (privacy policy, 22 Dec; the note by "Made by" says so); whether they are used for training is still to be found.
 
 ## Later
 - [ ] **Add provenance watermarking and audit logging.** Embed C2PA Content Credentials (`c2patool`) and/or invisible audio watermarks (e.g. AudioSeal) in `backend/media.py`, optional visible `AI Generated` badge for unverified tiers, and structured audit logs (`user_id`, `avatar_id`, script hash, moderation verdict, timestamp).
