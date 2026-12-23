@@ -9,7 +9,7 @@ HeyGen-like AI avatar web app powered by MiniMax-H3 `ref2va` on ComfyUI and Gemi
 ## Waiting
 
 ## Later
-- [ ] **Add provenance watermarking and audit logging.** Embed C2PA Content Credentials (`c2patool`) and/or invisible audio watermarks (e.g. AudioSeal) in `backend/media.py`, optional visible `AI Generated` badge for unverified tiers, and structured audit logs (`user_id`, `avatar_id`, script hash, moderation verdict, timestamp).
+- [ ] **Add provenance watermarking; audit logging in the team studio.** The pilot already logs who created, uploaded, made and deleted what (`events.jsonl`, `bbd754c`), without script hashes. Embed C2PA Content Credentials (`c2patool`) and/or invisible audio watermarks (e.g. AudioSeal) in `backend/media.py`, optional visible `AI Generated` badge for unverified tiers, and structured audit logs (`user_id`, `avatar_id`, script hash, moderation verdict, timestamp).
 - [ ] **Add optional 1080p/fast preview presets and multi-GPU worker support.** Add a fast `768x448` preview preset in `backend/config.py` and allow parallel ComfyUI workers across free A100 GPUs.
 
 ## Done
