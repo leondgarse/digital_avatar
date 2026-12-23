@@ -3,8 +3,9 @@
 HeyGen-like AI avatar web app powered by MiniMax-H3 `ref2va` on ComfyUI and Gemini AI Director; service config and architecture live in `README.md`.
 
 ## Next
-- [ ] **Logins and private files (before a customer uses it).** Bind `comfyui-h3.service` to `127.0.0.1:8188` so clients cannot bypass FastAPI moderation, and add accounts plus rate limits on `:8190`. Each account sees only its own avatars and videos; `/media` must check that too (it serves the whole data folder to anyone now, `minimax_usage.json` included).
-  - Why: Exposing `:8188` on `0.0.0.0` lets callers skip input/output guardrails; auth ties uploads and renders to accountable users.
+- [ ] **Closed ports and separate files (before a customer uses it).** Decided 23 Dec: the login comes from case-demos' Pilots page, so the studio needs no accounts of its own. All of it waits until the customer wants to go on; what the pilot page needs is in case-demos `TODO.md`. (waiting: the customer's interest)
+  - Next: `:8188` on `127.0.0.1`, `:8190` open only to that gateway (both answer anyone on the internal network now); a second studio with its own empty `AVATAR_DATA_DIR` for the customer (a copy like that made the 23 Dec recording); `/media` serves only avatars and videos, not the whole data folder (`minimax_usage.json` included); a rate limit.
+  - Files kept apart per person only if the customer's own staff must not see each other's.
 - [ ] **Add input moderation gate for uploads, scripts, and directions.** Implement `backend/moderation.py` to screen uploaded avatar photos/video frames (local NSFW classifier such as NudeNet or Falconsai) and script/direction text (Gemini safety or local Guard model on `llama-router :8080`) for NSFW, CSAM, fraud/impersonation, hate speech, violence, and illegal content.
   - Why: Must block abusive inputs before disk storage or GPU scheduling; raise a hard `ContentPolicyError` (HTTP 400) with no fallback to `_build_deterministic_prompt` in `backend/director.py`.
 - [ ] **Add post-generation output NSFW keyframe check.** Sample 1–2 fps keyframes from rendered MP4s in `backend/app.py` before moving outputs to `videos/` and exposing `/media/videos/<job_id>.mp4`; quarantine/delete flagged clips.
