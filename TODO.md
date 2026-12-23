@@ -3,8 +3,6 @@
 HeyGen-like AI avatar web app powered by MiniMax-H3 `ref2va` on ComfyUI and Gemini AI Director; service config and architecture live in `README.md`.
 
 ## Next
-- [ ] **Speech check: a real second take, and one-word doubts.** The new render on our GPU has only run with a stand-in renderer (all GPUs were full on 22 Dec). One clip judged clean by another run of the same recogniser had "clip" heard as "excerpt": a single changed word may be the check's mistake, and costs a render.
-  - Next: with a free GPU, render the 32-word studio script a few times and count takes and time; hear a clip again (its sentence alone) before rendering again for one changed word.
 - [ ] **Logins and private files (before a customer uses it).** Bind `comfyui-h3.service` to `127.0.0.1:8188` so clients cannot bypass FastAPI moderation, and add accounts plus rate limits on `:8190`. Each account sees only its own avatars and videos; `/media` must check that too (it serves the whole data folder to anyone now, `minimax_usage.json` included).
   - Why: Exposing `:8188` on `0.0.0.0` lets callers skip input/output guardrails; auth ties uploads and renders to accountable users.
 - [ ] **Add input moderation gate for uploads, scripts, and directions.** Implement `backend/moderation.py` to screen uploaded avatar photos/video frames (local NSFW classifier such as NudeNet or Falconsai) and script/direction text (Gemini safety or local Guard model on `llama-router :8080`) for NSFW, CSAM, fraud/impersonation, hate speech, violence, and illegal content.
@@ -21,6 +19,8 @@ HeyGen-like AI avatar web app powered by MiniMax-H3 `ref2va` on ComfyUI and Gemi
 - [ ] **Add optional 1080p/fast preview presets and multi-GPU worker support.** Add a fast `768x448` preview preset in `backend/config.py` and allow parallel ComfyUI workers across free A100 GPUs.
 
 ## Done
+- [x] **Speech check: a real second take, and one-word doubts.** The new render on our GPU has only run with a stand-in renderer (all GPUs were full on 22 Dec). One clip judged clean by another run of the same recogniser had "clip" heard as "excerpt": a single changed word may be the check's mistake, and costs a render. — 9e9f123: five real renders on our GPU, two needed retakes; one changed word is heard again first (2026-12-23)
+  - Next: with a free GPU, render the 32-word studio script a few times and count takes and time; hear a clip again (its sentence alone) before rendering again for one changed word.
 - [x] **Check each clip's speech against the script.** After a render, transcribe the clip, compare it with its script, cut extra words at the end, and render again when words are missing, added or repeated (at most twice, then say so on the video). — 6fd2297: checked on 20 videos and one live API run (2026-12-22)
   - Why: 22 Dec, our GPU, one 32-word English script, three seeds: one clean, one with an added sentence at the end, one with two words repeated. Clip lengths and prompts are already tightened (`c987e33`, `f5e58ee`). MiniMax's API said every word right in 4 of 4.
   - Next: pick the speech recognition this server can reach, on our own machines, since clips can carry a real person's voice; keep the transcript on the job.
