@@ -54,6 +54,7 @@ class OneWord(unittest.TestCase):
 
 class Takes(unittest.TestCase):
     def run_job(self, results):
+        from fastapi import Request
         from backend import app, storage
         from backend.models import AvatarAsset, GenerateRequest
         av = storage.create_avatar(name="t", description="")
@@ -64,15 +65,15 @@ class Takes(unittest.TestCase):
         def render(wf, on_progress):
             seeds.append(wf["1"]["inputs"]["noise_seed"])
             return "id", Path(f"/take{len(seeds)}.mp4")
-        with mock.patch.object(app._job_queue, "put") as put, mock.patch.object(app, "ensure_comfyui_free_gpu"), \
+        with mock.patch.object(app._job_queue, "put") as put, mock.patch.object(app, "wait_for_gpu"), \
                 mock.patch.object(app, "build_ref2va_workflow", side_effect=lambda **k: {"1": {"inputs": {"noise_seed": 7}}}), \
                 mock.patch.object(app, "run_comfy_prompt", side_effect=render), mock.patch.object(app, "extract_thumbnail"), \
                 mock.patch.object(app, "stitch_and_finalize", return_value={"duration": 4}) as stitch, \
                 mock.patch.object(speech, "available", return_value=True), \
                 mock.patch.object(speech, "check_safely", side_effect=lambda p, s: speech.Check(p, "x", *next(checks))):
-            j = app.api_generate(GenerateRequest(avatar_id=av.id, script="Hello there.", use_gemini=False))
+            j = app.api_generate(GenerateRequest(avatar_id=av.id, script="Hello there.", use_gemini=False), Request({"type": "http", "headers": []}))
             app._execute_job(*put.call_args[0][0])
-        return storage.get_job(j.id), seeds, stitch.call_args.kwargs["chunk_paths"][0].name
+        return storage.get_job(j["id"]), seeds, stitch.call_args.kwargs["chunk_paths"][0].name
 
     def test_good_first(self):
         job, seeds, used = self.run_job([([],)])

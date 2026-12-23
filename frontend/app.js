@@ -10,6 +10,9 @@ const state = {
 };
 
 const $ = (sel) => document.querySelector(sel);
+const PILOT = document.body.classList.contains("pilot");   // a customer's pilot: the server leaves some controls out of the page
+const val = (sel, none = "") => ($(sel) ? $(sel).value : none);
+const on = (sel, none) => ($(sel) ? $(sel).checked : none);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 function toast(msg, ms = 3200) {
@@ -22,11 +25,15 @@ function toast(msg, ms = 3200) {
 
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
+  if (res.status === 401) {   // signed out meanwhile
+    location.reload();
+    throw new Error("Please sign in again");
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try {
       const j = await res.json();
-      detail = j.detail || JSON.stringify(j);
+      detail = typeof j.detail === "string" ? j.detail : j.error || "This could not be done";
     } catch {}
     throw new Error(detail);
   }
@@ -50,8 +57,8 @@ function estimateScript(text) {
 }
 
 function avatarCoverUrl(av) {
-  if (av.images && av.images.length) return `/media/${av.images[0].rel_path}`;
-  if (av.videos && av.videos.length && av.videos[0].thumbnail) return `/media/${av.videos[0].thumbnail}`;
+  if (av.images && av.images.length) return `api/media/${av.images[0].rel_path}`;
+  if (av.videos && av.videos.length && av.videos[0].thumbnail) return `api/media/${av.videos[0].thumbnail}`;
   return null;
 }
 
@@ -147,8 +154,8 @@ function renderVideosGrid() {
   }
   el.innerHTML = state.jobs
     .map((job) => {
-      const thumb = job.thumbnail ? `<img src="/media/${job.thumbnail}" />` : `<div class="muted small">${job.status}</div>`;
-      const videoUrl = job.output_video ? `/media/${job.output_video}` : "";
+      const thumb = job.thumbnail ? `<img src="api/media/${job.thumbnail}" alt="" />` : `<div class="muted small">${job.status}</div>`;
+      const videoUrl = job.output_video ? `api/media/${job.output_video}` : "";
       return `
         <div class="grid-card">
           <div class="grid-thumb">${thumb}</div>
@@ -185,7 +192,11 @@ function renderVideosGrid() {
   el.querySelectorAll(".del-job-btn").forEach((b) =>
     b.addEventListener("click", async () => {
       if (!confirm("Delete this video job?")) return;
-      await api(`/api/jobs/${b.dataset.id}`, { method: "DELETE" });
+      try {
+        await api(`api/jobs/${b.dataset.id}/delete`, { method: "POST" });
+      } catch (e) {
+        return toast(e.message, 5000);
+      }
       if (state.activeJobId === b.dataset.id) state.activeJobId = null;
       await refreshJobs();
       renderStage();
@@ -213,7 +224,7 @@ function renderStage() {
     prog.classList.add("hidden");
     vid.classList.remove("hidden");
     acts.classList.remove("hidden");
-    const src = `/media/${job.output_video}`;
+    const src = `api/media/${job.output_video}`;
     if (vid.getAttribute("src") !== src) {
       vid.src = src;
     }
@@ -239,10 +250,18 @@ function renderStage() {
 
 async function refreshHealth() {
   try {
-    const h = await api("/api/health");
+    const h = await api("api/health");
+    const dot = $("#health-dot");
+    if (h.pilot) {
+      dot.className = "dot " + (h.ready ? "dot-ok" : "dot-err");
+      $("#health-text").textContent = h.ready ? "Ready" : "Not ready";
+      $("#health-meta").textContent = h.ready ? `${h.left_today} videos left today` : "The studio is starting or paused";
+      $("#input-script").maxLength = h.max_script;
+      renderConsent(h.consent);
+      return;
+    }
     const c = h.comfyui || {};
     $("#input-engine").options[1].disabled = !h.minimax;
-    const dot = $("#health-dot");
     dot.className = "dot " + (c.online && c.ref2va_ready ? "dot-ok" : c.online ? "dot-warn" : "dot-err");
     if (!c.online) {
       $("#health-text").textContent = "ComfyUI Offline";
@@ -262,7 +281,7 @@ async function refreshHealth() {
 }
 
 async function refreshAvatars() {
-  state.avatars = await api("/api/avatars");
+  state.avatars = await api("api/avatars");
   renderStudioAvatarStrip();
   renderAvatarsGrid();
   if (state.editingAvatarId) {
@@ -271,9 +290,26 @@ async function refreshAvatars() {
 }
 
 async function refreshJobs() {
-  state.jobs = await api("/api/jobs");
+  state.jobs = await api("api/jobs");
   renderVideosGrid();
   renderStage();
+}
+
+/* Pilot: whose face and voice it is, asked before anything can be uploaded */
+function renderConsent(options) {
+  const el = $("#consent-options");
+  if (!el || el.children.length) return;
+  el.innerHTML = Object.entries(options)
+    .map(([kind, text]) => `<label class="consent-option"><input type="radio" name="consent" value="${kind}" /> <span>${escapeHtml(text)}</span></label>`)
+    .join("");
+}
+
+function showConsent(av) {
+  if (!PILOT) return;
+  $("#consent-step").classList.toggle("hidden", !!av);
+  $("#consent-given").classList.toggle("hidden", !av);
+  $$("input[name=consent]").forEach((r) => (r.checked = false));
+  if (av && av.consent) $("#consent-given").textContent = `“${av.consent.text}” Confirmed by ${av.consent.by}, ${new Date(av.consent.at).toLocaleString()}.`;
 }
 
 /* Avatar Modal */
@@ -281,6 +317,7 @@ function openAvatarModal(avatarId = null) {
   state.editingAvatarId = avatarId;
   const modal = $("#avatar-modal");
   modal.classList.remove("hidden");
+  showConsent(avatarId ? state.avatars.find((a) => a.id === avatarId) : null);
 
   if (avatarId) {
     const av = state.avatars.find((a) => a.id === avatarId);
@@ -315,7 +352,7 @@ function renderModalAssets() {
         .map(
           (im, i) => `
           <div class="asset-thumb">
-            <img src="/media/${im.rel_path}" />
+            <img src="api/media/${im.rel_path}" />
             <span class="asset-tag">Pic ${i + 1}</span>
             <button class="asset-del" data-aid="${im.id}">✕</button>
           </div>`
@@ -328,7 +365,7 @@ function renderModalAssets() {
         .map(
           (v, i) => `
           <div class="asset-thumb">
-            <img src="/media/${v.thumbnail}" />
+            <img src="api/media/${v.thumbnail}" />
             <span class="asset-tag">Vid ${i + 1} (${v.duration || "?"}s)</span>
             <button class="asset-del" data-aid="${v.id}">✕</button>
           </div>`
@@ -342,7 +379,7 @@ function renderModalAssets() {
           (a, i) => `
           <div class="audio-item">
             <span class="small"><strong>Voice ${i + 1}</strong> (${a.duration || "?"}s)</span>
-            <audio controls src="/media/${a.rel_path}"></audio>
+            <audio controls src="api/media/${a.rel_path}"></audio>
             <button class="btn btn-ghost danger btn-xs asset-del-btn" data-aid="${a.id}">✕</button>
           </div>`
         )
@@ -351,7 +388,11 @@ function renderModalAssets() {
 
   $$("#avatar-modal .asset-del, #avatar-modal .asset-del-btn").forEach((btn) =>
     btn.addEventListener("click", async () => {
-      await api(`/api/avatars/${av.id}/assets/${btn.dataset.aid}`, { method: "DELETE" });
+      try {
+        await api(`api/avatars/${av.id}/assets/${btn.dataset.aid}/delete`, { method: "POST" });
+      } catch (e) {
+        return toast(e.message, 5000);
+      }
       await refreshAvatars();
       toast("Asset removed");
     })
@@ -366,7 +407,7 @@ async function uploadAssets(kind, files) {
     fd.append("file", file);
     toast(`Uploading ${file.name}...`);
     try {
-      await api(`/api/avatars/${state.editingAvatarId}/assets`, { method: "POST", body: fd });
+      await api(`api/avatars/${state.editingAvatarId}/assets`, { method: "POST", body: fd });
       await refreshAvatars();
       toast(`Added ${file.name}`);
     } catch (e) {
@@ -422,7 +463,7 @@ $("#btn-done-avatar-modal").addEventListener("click", async () => {
     const fd = new FormData();
     fd.append("name", $("#avatar-name-input").value.trim());
     fd.append("description", $("#avatar-desc-input").value.trim());
-    await api(`/api/avatars/${state.editingAvatarId}`, { method: "PATCH", body: fd });
+    await api(`api/avatars/${state.editingAvatarId}/update`, { method: "POST", body: fd });
     await refreshAvatars();
   }
   closeAvatarModal();
@@ -434,7 +475,17 @@ $("#btn-save-avatar-meta").addEventListener("click", async () => {
   const fd = new FormData();
   fd.append("name", name);
   fd.append("description", $("#avatar-desc-input").value.trim());
-  const av = await api("/api/avatars", { method: "POST", body: fd });
+  if (PILOT) {
+    const said = $("input[name=consent]:checked");
+    if (!said) return toast("First say whose face and voice this is");
+    fd.append("consent", said.value);
+  }
+  let av;
+  try {
+    av = await api("api/avatars", { method: "POST", body: fd });
+  } catch (e) {
+    return toast(e.message, 5000);
+  }
   state.selectedAvatarId = av.id;
   await refreshAvatars();
   openAvatarModal(av.id);
@@ -443,7 +494,11 @@ $("#btn-save-avatar-meta").addEventListener("click", async () => {
 
 $("#btn-delete-avatar").addEventListener("click", async () => {
   if (!state.editingAvatarId || !confirm("Delete this avatar and all its uploaded assets?")) return;
-  await api(`/api/avatars/${state.editingAvatarId}`, { method: "DELETE" });
+  try {
+    await api(`api/avatars/${state.editingAvatarId}/delete`, { method: "POST" });
+  } catch (e) {
+    return toast(e.message, 5000);
+  }
   closeAvatarModal();
   await refreshAvatars();
   toast("Avatar deleted");
@@ -476,14 +531,14 @@ $$("#direction-presets .chip").forEach((c) =>
 
 $("#btn-clear-preview").addEventListener("click", () => $("#prompt-preview-box").classList.add("hidden"));
 
-$("#btn-enhance").addEventListener("click", async () => {
+if ($("#btn-enhance")) $("#btn-enhance").addEventListener("click", async () => {
   if (!state.selectedAvatarId) return toast("Select an avatar first");
   const btn = $("#btn-enhance");
   btn.disabled = true;
   btn.textContent = "✨ Directing...";
   try {
     const durVal = $("#input-duration").value;
-    const res = await api("/api/prompt/enhance", {
+    const res = await api("api/prompt/enhance", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -517,12 +572,12 @@ $("#btn-enhance").addEventListener("click", async () => {
 
 $("#btn-generate").addEventListener("click", async () => {
   if (!state.selectedAvatarId) return toast("Create and select an avatar first");
-  const durVal = $("#input-duration").value;
-  const seedVal = $("#input-seed").value;
+  const durVal = val("#input-duration");
+  const seedVal = val("#input-seed");
   const btn = $("#btn-generate");
   btn.disabled = true;
   try {
-    const job = await api("/api/generate", {
+    const job = await api("api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -533,10 +588,10 @@ $("#btn-generate").addEventListener("click", async () => {
         mood: $("#input-mood").value,
         aspect_ratio: $("#input-aspect").value,
         duration: durVal ? Number(durVal) : null,
-        engine: $("#input-engine").value,
-        check_speech: $("#input-check").checked,
-        turbo_mode: $("#input-turbo").checked,
-        use_gemini: $("#input-gemini").checked,
+        engine: val("#input-engine", "local"),
+        check_speech: on("#input-check", true),
+        turbo_mode: on("#input-turbo", true),
+        use_gemini: on("#input-gemini", true),
         upscale_1080p: $("#input-upscale").checked,
         seed: seedVal ? Number(seedVal) : null,
       }),
@@ -544,6 +599,7 @@ $("#btn-generate").addEventListener("click", async () => {
     state.activeJobId = job.id;
     toast("Video generation queued!");
     await refreshJobs();
+    refreshHealth();
   } catch (e) {
     toast(e.message, 5000);
   } finally {
@@ -559,8 +615,10 @@ function syncEngine() {
   $("#engine-note").classList.toggle("hidden", !paid);
   ["#input-turbo", "#input-gemini", "#input-seed"].forEach((q) => ($(q).disabled = paid));
 }
-$("#input-engine").addEventListener("change", syncEngine);
-syncEngine();
+if ($("#input-engine")) {
+  $("#input-engine").addEventListener("change", syncEngine);
+  syncEngine();
+}
 
 /* Init & Polling */
 async function init() {

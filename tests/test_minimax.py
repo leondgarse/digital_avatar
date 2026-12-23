@@ -8,6 +8,8 @@ from pathlib import Path
 from unittest import mock
 
 os.environ.setdefault("AVATAR_DATA_DIR", tempfile.mkdtemp())
+from fastapi import Request   # noqa: E402
+
 from backend import minimax_api as m   # noqa: E402
 from backend.config import DATA_DIR, ensure_dirs   # noqa: E402
 from backend.models import Avatar, AvatarAsset   # noqa: E402
@@ -55,9 +57,9 @@ class MiniMax(unittest.TestCase):
         storage.save_avatar(av)
         with mock.patch.object(m, "api_key", return_value="k"), \
                 mock.patch.object(m, "start", side_effect=RuntimeError("MiniMax: no money")):
-            j = app.api_generate(GenerateRequest(avatar_id=av.id, script="Hello.", engine="minimax"))
+            j = app.api_generate(GenerateRequest(avatar_id=av.id, script="Hello.", engine="minimax"), Request({"type": "http", "headers": []}))
             for _ in range(50):
-                got = storage.get_job(j.id)
+                got = storage.get_job(j["id"])
                 if got.status == "failed":
                     break
                 time.sleep(0.05)

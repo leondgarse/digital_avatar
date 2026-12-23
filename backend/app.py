@@ -2,24 +2,26 @@ from __future__ import annotations
 
 import queue
 import random
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from . import minimax_api, speech
+from . import minimax_api, pilot, screening, speech
 from .comfyui import (
     build_fl2va_continuation_workflow,
     build_ref2va_workflow,
     check_comfyui_health,
-    ensure_comfyui_free_gpu,
+    forget,
+    forget_prompt,
+    rendering,
     run_comfy_prompt,
+    wait_for_gpu,
 )
 from .config import ASPECT_PRESETS, BASE_DIR, DATA_DIR, VIDEOS_DIR, ensure_dirs
 from .director import (
@@ -47,19 +49,24 @@ from .storage import (
     get_job,
     list_avatars,
     list_jobs,
+    drop_working_files,
     save_job,
     update_avatar,
 )
 
 ensure_dirs()
 
-app = FastAPI(title="Digital Avatar Studio", version="0.1.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app = FastAPI(title="Digital Avatar Studio", version="0.1.0",
+              **({"docs_url": None, "redoc_url": None, "openapi_url": None} if pilot.ON else {}))
+
+
+@app.middleware("http")
+async def only_signed_in(request: Request, call_next):
+    """In a pilot every request must come through the gateway, which says who it is and how they may use it."""
+    if pilot.ON and not pilot.allowed(request):
+        return JSONResponse({"detail": "Sign in first"}, status_code=403)
+    return await call_next(request)
+
 
 _job_queue: queue.Queue[tuple[str, GenerateRequest]] = queue.Queue()
 
@@ -67,8 +74,14 @@ _job_queue: queue.Queue[tuple[str, GenerateRequest]] = queue.Queue()
 def _worker_loop() -> None:
     while True:
         job_id, req = _job_queue.get()
+        def _status(msg: str) -> None:
+            cur = get_job(job_id)
+            if cur:
+                cur.message = msg
+                save_job(cur)
         try:
-            _execute_job(job_id, req)
+            with rendering(_status):
+                _execute_job(job_id, req)
         except Exception as e:
             job = get_job(job_id)
             if job:
@@ -77,6 +90,9 @@ def _worker_loop() -> None:
                 job.message = f"Failed: {e}"
                 save_job(job)
         finally:
+            if pilot.ON:   # the renderer keeps no copy of a customer's face, voice or video
+                forget(req.avatar_id, job_id)
+                drop_working_files(job_id)
             _job_queue.task_done()
 
 
@@ -105,6 +121,7 @@ def _execute_job(job_id: str, req: GenerateRequest) -> None:
             requested_duration=req.duration,
             use_gemini=req.use_gemini,
             mood=req.mood,
+            share_picture=not pilot.ON,
         )
         chunk_scripts = [c.script for c in plan.chunks]
         chunk_plans = [
@@ -123,7 +140,7 @@ def _execute_job(job_id: str, req: GenerateRequest) -> None:
             cur.message = msg
             save_job(cur)
 
-    ensure_comfyui_free_gpu(min_free_gb=26.0, on_status=_gpu_status)
+    wait_for_gpu(_gpu_status)
 
     chunk_outputs: list[Path] = []
     checks: list[speech.Check] = []
@@ -217,6 +234,8 @@ def _execute_job(job_id: str, req: GenerateRequest) -> None:
                         node["inputs"]["noise_seed"] = random.randint(1, 2**50)
             try:
                 pid, path = run_comfy_prompt(wf, on_progress=_cb)
+                if pilot.ON:
+                    forget_prompt(pid)
             except Exception as exc:
                 failure = exc
                 break
@@ -286,6 +305,13 @@ def _execute_job(job_id: str, req: GenerateRequest) -> None:
         trim_starts=trim_starts,
     )
     extract_thumbnail(final_path, thumb_path)
+    if pilot.ON:
+        try:
+            screening.video(final_path, "The finished video did not pass our content check. Please change the script or the scene.")
+        except Exception:
+            final_path.unlink(missing_ok=True)
+            thumb_path.unlink(missing_ok=True)
+            raise
 
     job.status = "completed"
     job.progress = 1.0
@@ -369,11 +395,30 @@ _worker_thread = threading.Thread(target=_worker_loop, daemon=True)
 _worker_thread.start()
 
 
+def _screen_upload(kind: str, path: Path) -> None:
+    if kind == "image":
+        screening.picture(path)
+    elif kind == "video":
+        screening.video(path)
+
+
+def _busy(avatar_id: str = "", job_id: str = "") -> bool:
+    return any(j.status in pilot.ACTIVE and (j.avatar_id == avatar_id or (j.id == job_id and j.status != "queued")) for j in list_jobs())
+
+
+def _job_out(job: GenerationJob) -> dict:
+    return pilot.job_view(job) if pilot.ON else job.model_dump()
+
+
 @app.get("/api/health")
 def api_health() -> dict:
+    h = check_comfyui_health()
+    if pilot.ON:
+        return {"status": "ok", "pilot": True, "ready": bool(h.get("online") and h.get("ref2va_ready")), "model": pilot.MODEL,
+                "consent": pilot.CONSENT, "left_today": max(0, pilot.PER_DAY - pilot.made_today()), "max_script": pilot.MAX_SCRIPT}
     return {
         "status": "ok",
-        "comfyui": check_comfyui_health(),
+        "comfyui": h,
         "aspect_presets": ASPECT_PRESETS,
         "minimax": bool(minimax_api.api_key()),
     }
@@ -385,8 +430,12 @@ def api_list_avatars() -> list[Avatar]:
 
 
 @app.post("/api/avatars", response_model=Avatar)
-def api_create_avatar(name: str = Form(...), description: str = Form("")) -> Avatar:
-    return create_avatar(name=name, description=description)
+def api_create_avatar(request: Request, name: str = Form(...), description: str = Form(""), consent: str = Form("")) -> Avatar:
+    user = pilot.who(request)
+    avatar = create_avatar(name=name[:80], description=description[:300], by=user, consent=pilot.consent(consent, user) if pilot.ON else None)
+    if pilot.ON:
+        pilot.note(user, "create avatar", avatar=avatar.id, consent=consent)
+    return avatar
 
 
 @app.get("/api/avatars/{avatar_id}")
@@ -394,52 +443,85 @@ def api_get_avatar(avatar_id: str) -> dict:
     avatar = get_avatar(avatar_id)
     if not avatar:
         raise HTTPException(status_code=404, detail="Avatar not found")
-    return {**avatar.model_dump(), "tags": describe_avatar_tags(avatar)}
+    return avatar.model_dump() if pilot.ON else {**avatar.model_dump(), "tags": describe_avatar_tags(avatar)}
 
 
+# Changes and deletions are also POSTs: the gateway in front of a pilot passes on GET and POST only.
+@app.post("/api/avatars/{avatar_id}/update", response_model=Avatar)
 @app.patch("/api/avatars/{avatar_id}", response_model=Avatar)
 def api_update_avatar(avatar_id: str, name: Optional[str] = Form(None), description: Optional[str] = Form(None)) -> Avatar:
-    avatar = update_avatar(avatar_id, name=name, description=description)
+    avatar = update_avatar(avatar_id, name=name and name[:80], description=description and description[:300])
     if not avatar:
         raise HTTPException(status_code=404, detail="Avatar not found")
     return avatar
 
 
+@app.post("/api/avatars/{avatar_id}/delete")
 @app.delete("/api/avatars/{avatar_id}")
-def api_delete_avatar(avatar_id: str) -> dict:
+def api_delete_avatar(request: Request, avatar_id: str) -> dict:
+    if _busy(avatar_id=avatar_id):
+        raise HTTPException(status_code=409, detail="A video of this avatar is being made; delete it when that is done")
     if not delete_avatar(avatar_id):
         raise HTTPException(status_code=404, detail="Avatar not found")
+    forget(avatar_id=avatar_id)
+    if pilot.ON:
+        pilot.note(pilot.who(request), "delete avatar", avatar=avatar_id)
     return {"deleted": True}
 
 
 @app.post("/api/avatars/{avatar_id}/assets")
-async def api_upload_asset(
+def api_upload_asset(
+    request: Request,
     avatar_id: str,
     kind: str = Form(...),
     file: UploadFile = File(...),
 ) -> dict:
-    data = await file.read()
+    avatar = get_avatar(avatar_id)
+    if not avatar:
+        raise HTTPException(status_code=404, detail="Avatar not found")
+    if pilot.ON and not avatar.consent:
+        raise HTTPException(status_code=400, detail="First say whose face and voice this is, and that they agreed")
+    data = file.file.read(pilot.MAX_UPLOAD + 1) if pilot.ON else file.file.read()
     if not data:
         raise HTTPException(status_code=400, detail="Empty file")
+    if pilot.ON and len(data) > pilot.MAX_UPLOAD:
+        raise HTTPException(status_code=413, detail=f"The file is too large: at most {pilot.MAX_UPLOAD // 1024 // 1024} MB")
     try:
-        asset = add_avatar_asset(avatar_id, kind, file.filename or "upload.bin", data)
+        asset = add_avatar_asset(avatar_id, kind, file.filename or "upload.bin", data, screen=_screen_upload if pilot.ON else None)
+    except screening.Unavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
     except ValueError as e:
+        if pilot.ON:
+            pilot.note(pilot.who(request), "refused upload" if isinstance(e, screening.Refused) else "failed upload", avatar=avatar_id, kind=kind)
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
+        if pilot.ON:   # the tool's own words name paths and commands
+            print(f"upload of {kind} failed: {e!r}", flush=True)
+            raise HTTPException(status_code=400, detail=f"This {kind} could not be read. Try a JPG or PNG photo, an MP4 or MOV video, or an MP3, M4A or WAV recording.")
         raise HTTPException(status_code=500, detail=f"Failed to process {kind}: {e}")
+    if pilot.ON:
+        pilot.note(pilot.who(request), "upload", avatar=avatar_id, kind=kind, asset=asset.id)
     avatar = get_avatar(avatar_id)
     return {"asset": asset.model_dump(), "avatar": avatar.model_dump() if avatar else None}
 
 
+@app.post("/api/avatars/{avatar_id}/assets/{asset_id}/delete")
 @app.delete("/api/avatars/{avatar_id}/assets/{asset_id}")
-def api_delete_asset(avatar_id: str, asset_id: str) -> dict:
+def api_delete_asset(request: Request, avatar_id: str, asset_id: str) -> dict:
+    if _busy(avatar_id=avatar_id):
+        raise HTTPException(status_code=409, detail="A video of this avatar is being made; delete it when that is done")
     if not delete_avatar_asset(avatar_id, asset_id):
         raise HTTPException(status_code=404, detail="Asset not found")
+    forget(avatar_id=avatar_id)
+    if pilot.ON:
+        pilot.note(pilot.who(request), "delete upload", avatar=avatar_id, asset=asset_id)
     return {"deleted": True}
 
 
 @app.post("/api/prompt/enhance", response_model=EnhancePromptResponse)
 def api_enhance_prompt(req: EnhancePromptRequest) -> EnhancePromptResponse:
+    if pilot.ON:
+        raise HTTPException(status_code=404, detail="Not found")
     avatar = get_avatar(req.avatar_id)
     if not avatar:
         raise HTTPException(status_code=404, detail="Avatar not found")
@@ -453,13 +535,27 @@ def api_enhance_prompt(req: EnhancePromptRequest) -> EnhancePromptResponse:
     )
 
 
-@app.post("/api/generate", response_model=GenerationJob)
-def api_generate(req: GenerateRequest) -> GenerationJob:
+@app.post("/api/generate")
+def api_generate(req: GenerateRequest, request: Request) -> dict:
     avatar = get_avatar(req.avatar_id)
     if not avatar:
         raise HTTPException(status_code=404, detail="Avatar not found")
     if not (avatar.images or avatar.videos):
         raise HTTPException(status_code=400, detail="Upload at least one photo or video to this avatar first")
+    if pilot.ON:
+        if not avatar.consent:
+            raise HTTPException(status_code=400, detail="First say whose face and voice this is, and that they agreed")
+        pilot.check_request(req.script, list_jobs())
+        try:
+            screening.words(req.script, req.direction, req.title)
+        except screening.Refused as e:
+            pilot.note(pilot.who(request), "refused script", avatar=avatar.id)
+            raise HTTPException(status_code=400, detail=str(e))
+        except screening.Unavailable as e:
+            raise HTTPException(status_code=503, detail=str(e))
+        # our own GPU, the planner, the fast mode and the speech check, whatever the request says
+        req = GenerateRequest(avatar_id=avatar.id, title=req.title[:120], script=req.script, direction=req.direction[:1200], mood=req.mood,
+                              aspect_ratio=req.aspect_ratio, upscale_1080p=req.upscale_1080p)
 
     seconds = 0
     if req.engine == "minimax":
@@ -488,49 +584,76 @@ def api_generate(req: GenerateRequest) -> GenerationJob:
         turbo_mode=req.turbo_mode,
         upscale_1080p=req.upscale_1080p,
         model=minimax_api.MODEL_NAME if req.engine == "minimax" else "",
+        by=pilot.who(request),
         created_at=now,
         updated_at=now,
     )
     save_job(job)
+    if pilot.ON:
+        pilot.note(job.by, "generate", avatar=avatar.id, job=job.id)
     if req.engine == "minimax":
         threading.Thread(target=_run_minimax_job, args=(job.id, req, seconds), daemon=True).start()
     else:
         _job_queue.put((job.id, req))
-    return job
+    return _job_out(job)
 
 
-@app.get("/api/jobs", response_model=list[GenerationJob])
-def api_list_jobs() -> list[GenerationJob]:
-    return list_jobs()
+@app.get("/api/jobs")
+def api_list_jobs() -> list[dict]:
+    return [_job_out(j) for j in list_jobs()]
 
 
-@app.get("/api/jobs/{job_id}", response_model=GenerationJob)
-def api_get_job(job_id: str) -> GenerationJob:
+@app.get("/api/jobs/{job_id}")
+def api_get_job(job_id: str) -> dict:
     job = get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    return job
+    return _job_out(job)
 
 
+@app.post("/api/jobs/{job_id}/delete")
 @app.delete("/api/jobs/{job_id}")
-def api_delete_job(job_id: str) -> dict:
+def api_delete_job(request: Request, job_id: str) -> dict:
+    if _busy(job_id=job_id):
+        raise HTTPException(status_code=409, detail="This video is being made; delete it when it is done")
     if not delete_job(job_id):
         raise HTTPException(status_code=404, detail="Job not found")
+    forget(job_id=job_id)
+    if pilot.ON:
+        pilot.note(pilot.who(request), "delete video", job=job_id)
     return {"deleted": True}
 
 
-# Serve uploaded avatar media & generated videos
-app.mount("/media", StaticFiles(directory=str(DATA_DIR)), name="media")
+# An avatar's own files and finished videos: nothing else of the data folder is served.
+MEDIA = re.compile(r"avatars/[0-9a-f]{8,32}/(img|vid|aud)_[0-9a-f]{8}(_thumb)?\.(png|jpg|mp4|wav)|videos/[0-9a-f]{8,32}(_thumb)?\.(mp4|jpg)")
 
-# Serve frontend SPA
+
+@app.get("/api/media/{path:path}")
+@app.get("/media/{path:path}")
+def media(path: str) -> FileResponse:
+    if not MEDIA.fullmatch(path) or not (DATA_DIR / path).is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(DATA_DIR / path, headers={"Cache-Control": "private, no-cache"})
+
+
+# The page. Every address in it is relative, so it works at / and under a gateway's /pilots/<id>/.
 FRONTEND_DIR = BASE_DIR / "frontend"
-if FRONTEND_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
-    @app.get("/")
-    def serve_index() -> HTMLResponse:
-        """The page, its files' addresses stamped with their change time: a browser kept an old stylesheet for hours."""
-        html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
-        for name in ("styles.css", "app.js"):
-            html = html.replace(f"/static/{name}", f"/static/{name}?v={int((FRONTEND_DIR / name).stat().st_mtime)}")
-        return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+@app.get("/styles.css")
+@app.get("/app.js")
+def page_file(request: Request) -> FileResponse:
+    return FileResponse(FRONTEND_DIR / Path(request.url.path).name, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/")
+def serve_index() -> HTMLResponse:
+    """The page, its files' addresses stamped with their change time: a browser kept an old stylesheet for hours."""
+    html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+    for name in ("styles.css", "app.js"):
+        html = html.replace(f'"{name}"', f'"{name}?v={int((FRONTEND_DIR / name).stat().st_mtime)}"')
+    if pilot.ON:
+        html = re.sub(r"<!-- team -->.*?<!-- /team -->", "", html, flags=re.S).replace("<body>", '<body class="pilot">')
+    else:
+        html = re.sub(r"<!-- pilot -->.*?<!-- /pilot -->", "", html, flags=re.S)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})

@@ -359,7 +359,9 @@ def plan_generation(
     requested_duration: Optional[float] = None,
     use_gemini: bool = True,
     mood: str = "auto",
+    share_picture: bool = True,
 ) -> EnhancePromptResponse:
+    """share_picture=False: the planner gets the script and the direction only, no picture and no notes on the person."""
     tags = describe_avatar_tags(avatar)
     mood_text = _mood_directive(mood)
     api_key = get_gemini_api_key() if use_gemini else ""
@@ -406,8 +408,14 @@ def plan_generation(
         "Return strict JSON with keys: 'style_lock' (string), 'voice' (string: the accent, language and way of speaking the User Direction asks for, in its own words; empty if it asks for none) and 'chunks' (list of objects with 'action')."
     )
 
+    if not share_picture:
+        system_inst += (
+            f"\nNO PICTURE IS ATTACHED: you cannot see {main_ref}. Never describe or guess the person's look, age, sex, hair or art style. "
+            f"In `style_lock` write that the person, their face, hair, clothing (unless the User Direction changes it) and art style are exactly "
+            f"those of {main_ref}, then the scene, lighting, framing and mood. Call them 'the person from {main_ref}'."
+        )
     user_msg = (
-        f"Avatar Notes: {avatar.description or 'None'}\n"
+        f"Avatar Notes: {(avatar.description if share_picture else '') or 'None'}\n"
         f"Reference Tags: {tags['summary']}\n"
         f"Mood Lock: {mood} — {mood_text}\n"
         f"User Direction: {direction.strip() or 'Keep the exact art style, mood, and look of the reference image, expressive talking animation facing the viewer.'}\n"
@@ -415,7 +423,7 @@ def plan_generation(
     )
 
     parts: list[dict] = []
-    preview_b64 = _encode_preview_image(avatar)
+    preview_b64 = _encode_preview_image(avatar) if share_picture else None
     if preview_b64:
         parts.append({"inlineData": {"mimeType": "image/jpeg", "data": preview_b64}})
     parts.append({"text": user_msg})
@@ -479,4 +487,4 @@ def plan_generation(
             style_lock=style_lock,
         )
     except Exception:
-        return plan_generation(avatar, script, direction, requested_duration=requested_duration, use_gemini=False, mood=mood)
+        return plan_generation(avatar, script, direction, requested_duration=requested_duration, use_gemini=False, mood=mood, share_picture=share_picture)

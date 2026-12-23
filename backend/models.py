@@ -15,6 +15,14 @@ class AvatarAsset(BaseModel):
     thumbnail: Optional[str] = None
 
 
+class Consent(BaseModel):
+    """Who said, when an avatar was made, that the person in it agreed."""
+    kind: Literal["me", "permission", "invented"]
+    text: str
+    by: str
+    at: str
+
+
 class Avatar(BaseModel):
     id: str
     name: str
@@ -24,6 +32,8 @@ class Avatar(BaseModel):
     images: list[AvatarAsset] = Field(default_factory=list)
     videos: list[AvatarAsset] = Field(default_factory=list)
     audios: list[AvatarAsset] = Field(default_factory=list)
+    by: str = ""   # the account that made it (pilot)
+    consent: Optional[Consent] = None
 
 
 class EnhancePromptRequest(BaseModel):
@@ -107,6 +117,7 @@ class GenerationJob(BaseModel):
     error: Optional[str] = None
     model: str = ""   # what made the video, shown on it
     speech: str = ""   # the speech check's verdict, shown on it
+    by: str = ""   # the account that asked for it (pilot)
     created_at: str
     updated_at: str
 

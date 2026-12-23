@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Digital Avatar Studio — MiniMax-H3</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <title>Avatar Studio</title>
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -14,7 +14,7 @@
         <div class="brand-logo">A</div>
         <div>
           <div class="brand-title">Avatar Studio</div>
-          <div class="brand-sub">MiniMax-H3 Omni</div>
+          <div class="brand-sub">MiniMax H3</div>
         </div>
       </div>
 
@@ -38,7 +38,7 @@
             <span class="dot dot-warn" id="health-dot"></span>
             <span id="health-text">Checking engine...</span>
           </div>
-          <div class="status-meta" id="health-meta">ComfyUI · MiniMax-H3 ref2va</div>
+          <div class="status-meta" id="health-meta"></div>
         </div>
       </div>
     </aside>
@@ -77,14 +77,14 @@
               <textarea
                 id="input-script"
                 rows="4"
-                placeholder="Type what your avatar should say... (English, Chinese, etc. Long scripts auto-split into chunks and stitch seamlessly.)"
+                placeholder="Type what your avatar should say... (English, Chinese, etc. A long script is made in clips and joined.)"
               ></textarea>
             </div>
 
             <div class="card">
               <div class="card-header">
                 <h3>3. Direct the Generation</h3>
-                <button class="btn btn-ghost btn-sm" id="btn-enhance">✨ Preview AI Prompt</button>
+                <!-- team --><button class="btn btn-ghost btn-sm" id="btn-enhance">✨ Preview AI Prompt</button><!-- /team -->
               </div>
               <div class="chip-row" id="direction-presets">
                 <button class="chip" data-dir="Preserve the exact 2D/3D illustrated character design and art style of the reference image on a matching glowing backdrop. Completely locked tripod camera (no zoom, no pan, no push-in). Dynamic lively presenter animation: expressive head tilts, natural blinking, graceful arm and hand gestures while speaking, flowing hair and fabric, and accurate lip-sync.">Animated Mascot</button>
@@ -140,13 +140,13 @@
                   <span>Title (optional)</span>
                   <input type="text" id="input-title" placeholder="e.g. Product Intro v1" />
                 </label>
-                <label class="field">
+                <!-- team --><label class="field">
                   <span>Made by</span>
                   <select id="input-engine">
                     <option value="local" selected>Our GPU: MiniMax H3 Turbo</option>
                     <option value="minimax" disabled>MiniMax H3, paid API (up to 15 s)</option>
                   </select>
-                </label>
+                </label><!-- /team -->
                 <label class="field">
                   <span>Aspect Ratio</span>
                   <select id="input-aspect">
@@ -166,24 +166,24 @@
                     <option value="energetic">Energetic &amp; Upbeat</option>
                   </select>
                 </label>
-                <label class="field">
+                <!-- team --><label class="field">
                   <span>Duration Override (sec)</span>
                   <input type="number" id="input-duration" min="5" max="10" step="1" placeholder="Auto from script" />
-                </label>
-                <label class="field">
+                </label><!-- /team -->
+                <!-- team --><label class="field">
                   <span>Seed (optional)</span>
                   <input type="number" id="input-seed" placeholder="Random" />
-                </label>
+                </label><!-- /team -->
               </div>
 
-              <p class="engine-note hidden" id="engine-note">
+              <!-- team --><p class="engine-note hidden" id="engine-note">
                 This sends the avatar's photo and voice to MiniMax, an outside company. They are stored in the United States,
                 with no fixed deletion date and no promise not to train on them. Never for anyone under 16. Use a real person's only with
                 their agreement. About $0.08 per second of video, 5 minutes to render.
-              </p>
+              </p><!-- /team -->
 
               <div class="toggles">
-                <label class="toggle">
+                <!-- team --><label class="toggle">
                   <input type="checkbox" id="input-turbo" checked />
                   <span>4-Step Turbo LoRA <em class="muted">(4–5× faster)</em></span>
                 </label>
@@ -194,7 +194,7 @@
                 <label class="toggle">
                   <input type="checkbox" id="input-check" checked />
                   <span>Check the speech <em class="muted">(up to 2 new tries on our GPU when words are wrong)</em></span>
-                </label>
+                </label><!-- /team -->
                 <label class="toggle">
                   <input type="checkbox" id="input-upscale" />
                   <span>Upscale output to 1080p</span>
@@ -256,6 +256,16 @@
           </label>
         </div>
 
+        <!-- pilot --><fieldset class="consent" id="consent-step">
+          <legend>Whose face and voice is this?</legend>
+          <div id="consent-options"></div>
+          <p class="muted small">Your answer is kept with the avatar, with your account name and the time. Uploads and videos stay on our own
+            server; everyone with access to this pilot can see them. The script and the scene direction are checked and planned by an
+            outside AI service: it gets that text only, never a picture, a voice or the avatar's notes. Deleting an avatar removes its photos,
+            videos and voice; its finished videos are deleted one by one in the library.</p>
+        </fieldset>
+        <p class="muted small hidden" id="consent-given"></p><!-- /pilot -->
+
         <div class="modal-actions-inline" id="avatar-create-step">
           <button class="btn btn-primary" id="btn-save-avatar-meta">Create & Upload Media</button>
         </div>
@@ -279,7 +289,7 @@
           <div class="asset-group">
             <div class="asset-group-head">
               <div>
-                <strong>Reference Videos</strong> <span class="muted small">(optional, 1–3 clips, 2–12s, auto-normalized to 24fps)</span>
+                <strong>Reference Videos</strong> <span class="muted small">(optional, 1–3 clips; the first 12 s are used)</span>
               </div>
               <label class="btn btn-secondary btn-sm upload-label">
                 + Upload Video
@@ -293,7 +303,7 @@
           <div class="asset-group">
             <div class="asset-group-head">
               <div>
-                <strong>Voice Samples</strong> <span class="muted small">(optional, 2–15s clean speech for zero-shot voice cloning)</span>
+                <strong>Voice Samples</strong> <span class="muted small">(optional, 1–3 clips of clear speech; the first 15 s are used)</span>
               </div>
               <div class="btn-group">
                 <button class="btn btn-secondary btn-sm" id="btn-record-voice">🎙 Record Voice</button>
@@ -318,6 +328,6 @@
   <!-- TOAST -->
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/static/app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

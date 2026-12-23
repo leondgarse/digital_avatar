@@ -1,0 +1,21 @@
+[Unit]
+Description=Avatar Studio for a customer's pilot (own data folder, only through case-demos' gateway)
+After=network.target comfyui-h3.service
+
+[Service]
+Environment=STUDIO_PILOT=1
+Environment=AVATAR_DATA_DIR=/mnt/raid10/gwwang/studio_pilot/data
+Environment=COMFYUI_URL=http://127.0.0.1:8188
+Environment=COMFYUI_DIR=/mnt/raid10/gwwang/ComfyUI
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+UMask=0077
+WorkingDirectory=%h/workspace/digital_avatar
+ExecStartPre=/bin/mkdir -p -m 700 /mnt/raid10/gwwang/studio_pilot /mnt/raid10/gwwang/studio_pilot/run
+# A socket in a folder only this account opens, not a port: the sign-in is the gateway's, and any other account on
+# this server could reach a port and name itself in the headers.
+ExecStart=/mnt/raid10/gwwang/ComfyUI/.venv/bin/uvicorn backend.app:app --uds /mnt/raid10/gwwang/studio_pilot/run/studio.sock --no-access-log
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -519,3 +519,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); }
   .app-shell { grid-template-columns: 1fr; }
   .studio-grid { grid-template-columns: 1fr; }
 }
+
+/* Pilot: whose face and voice it is */
+.consent { border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin: 0; }
+.consent legend { padding: 0 6px; font-weight: 600; }
+.consent-option { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+.consent p { margin: 8px 0 0; line-height: 1.5; }

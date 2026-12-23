@@ -21,3 +21,22 @@ Access from your local machine via SSH port forwarding:
 ssh -L 8190:localhost:8190 a100
 ```
 Then open `http://localhost:8190`.
+
+## As a customer's pilot (`STUDIO_PILOT=1`)
+A second copy of the same code, `deploy/digital-avatar-pilot.service`, with its own data folder
+(`/mnt/raid10/gwwang/studio_pilot/data`). It listens on a socket only; case-demos opens an SSH tunnel to it and serves it, signed in, at
+`/pilots/avatar-studio/`. What pilot mode does (`backend/pilot.py`, `backend/screening.py`):
+
+- **Who:** every request needs the gateway's `X-Sv-User` and `X-Sv-Role`. All accounts given the pilot share its avatars and videos.
+- **Consent:** an avatar is made only after saying whose face and voice it is (me, someone who agreed, not a real person). The answer,
+  account and time are kept on the avatar; `data/events.jsonl` logs who created, uploaded, generated and deleted what (no scripts).
+- **Content:** uploaded pictures and videos and each finished video go through a small classifier on the CPU (`NSFW_MODEL_DIR`,
+  Falconsai/nsfw_image_detection; refused at 0.9, for a video two frames). The script and the direction are judged by the planner's
+  model. A check that cannot run stops the request. Voices are not screened, and nothing proves that a person really agreed.
+- **What leaves the server:** the script, the direction and the title, to the planner's API. No picture, voice or notes. The paid MiniMax API is off.
+- **Limits:** `PILOT_VIDEOS_PER_DAY` 40, `PILOT_MAX_WAITING` 5, `PILOT_MAX_SCRIPT` 1200 characters, `PILOT_MAX_UPLOAD_MB` 100.
+- **Files:** the copies ComfyUI keeps of a pilot's uploads and clips are deleted after each video; deleting an avatar deletes its uploads.
+  Its finished videos are deleted in the library.
+- **Turns:** both studios share one ComfyUI. A lock file lets one video render at a time, whichever studio it comes from.
+
+ComfyUI (`:8188`) has no sign-in and listens on 127.0.0.1 only; for its own page use `ssh -L 8188:localhost:8188 a100`.

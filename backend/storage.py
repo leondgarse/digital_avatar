@@ -1,23 +1,33 @@
 from __future__ import annotations
 
-import json
+import re
 import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from .config import AVATARS_DIR, DATA_DIR, JOBS_DIR, VIDEOS_DIR, ensure_dirs
 from .media import normalize_audio, normalize_image, normalize_video, probe_media
-from .models import Avatar, AvatarAsset, GenerationJob
+from .models import Avatar, AvatarAsset, Consent, GenerationJob
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+ID = re.compile(r"[0-9a-f]{8,32}")
+
+
+def _safe(id_: str) -> str:
+    """An id becomes part of a path: nothing but our own ids."""
+    if not ID.fullmatch(id_):
+        return "none"
+    return id_
+
+
 def _avatar_dir(avatar_id: str) -> Path:
-    return AVATARS_DIR / avatar_id
+    return AVATARS_DIR / _safe(avatar_id)
 
 
 def _avatar_meta(avatar_id: str) -> Path:
@@ -25,7 +35,7 @@ def _avatar_meta(avatar_id: str) -> Path:
 
 
 def _job_meta(job_id: str) -> Path:
-    return JOBS_DIR / f"{job_id}.json"
+    return JOBS_DIR / f"{_safe(job_id)}.json"
 
 
 def list_avatars() -> list[Avatar]:
@@ -56,7 +66,7 @@ def save_avatar(avatar: Avatar) -> Avatar:
     return avatar
 
 
-def create_avatar(name: str, description: str = "") -> Avatar:
+def create_avatar(name: str, description: str = "", by: str = "", consent: Optional[Consent] = None) -> Avatar:
     ensure_dirs()
     now = _now_iso()
     avatar = Avatar(
@@ -65,6 +75,8 @@ def create_avatar(name: str, description: str = "") -> Avatar:
         description=description.strip(),
         created_at=now,
         updated_at=now,
+        by=by,
+        consent=consent,
     )
     return save_avatar(avatar)
 
@@ -88,10 +100,22 @@ def delete_avatar(avatar_id: str) -> bool:
     return True
 
 
+def _screen(screen, kind: str, path: Path, *others: Path) -> None:
+    if screen:
+        try:
+            screen(kind, path)
+        except Exception:
+            for p in (path, *others):
+                p.unlink(missing_ok=True)
+            raise
+
+
 FROM_VIDEO = "Voice from "   # original_name of a voice clip cut from an uploaded video
 
 
-def add_avatar_asset(avatar_id: str, kind: str, original_name: str, raw_bytes: bytes) -> AvatarAsset:
+def add_avatar_asset(avatar_id: str, kind: str, original_name: str, raw_bytes: bytes,
+                     screen: Optional[Callable[[str, Path], None]] = None) -> AvatarAsset:
+    """screen(kind, file) may refuse the picture or video by raising; nothing of it is then kept."""
     avatar = get_avatar(avatar_id)
     if not avatar:
         raise ValueError("Avatar not found")
@@ -115,6 +139,7 @@ def add_avatar_asset(avatar_id: str, kind: str, original_name: str, raw_bytes: b
             filename = f"img_{asset_id}.png"
             dst = d / filename
             normalize_image(tmp_path, dst)
+            _screen(screen, kind, dst)
             asset = AvatarAsset(
                 id=asset_id,
                 kind="image",
@@ -130,6 +155,7 @@ def add_avatar_asset(avatar_id: str, kind: str, original_name: str, raw_bytes: b
             dst = d / filename
             thumb_dst = d / thumb_name
             info = normalize_video(tmp_path, dst, thumb_dst)
+            _screen(screen, kind, dst, thumb_dst)
             asset = AvatarAsset(
                 id=asset_id,
                 kind="video",
@@ -228,12 +254,17 @@ def list_jobs() -> list[GenerationJob]:
     return out
 
 
+def drop_working_files(job_id: str) -> None:
+    shutil.rmtree(JOBS_DIR / f"{_safe(job_id)}_continuity", ignore_errors=True)
+
+
 def delete_job(job_id: str) -> bool:
     p = _job_meta(job_id)
     if not p.exists():
         return False
     job = get_job(job_id)
     p.unlink()
+    drop_working_files(job_id)
     if job:
         for rel in (job.output_video, job.thumbnail):
             if rel:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import random
@@ -14,6 +16,7 @@ import requests
 import websocket
 
 from .config import (
+    COMFYUI_DIR,
     COMFYUI_INPUT_DIR,
     COMFYUI_OUTPUT_DIR,
     COMFYUI_URL,
@@ -27,6 +30,9 @@ from .config import (
     H3_VIDEO_VAE,
 )
 from .models import Avatar
+
+
+RENDER_LOCK = Path(os.environ.get("RENDER_LOCK", str(COMFYUI_DIR / ".studio_render.lock")))
 
 
 def snap_h3_length(seconds: float) -> int:
@@ -56,6 +62,7 @@ def check_comfyui_health() -> dict:
             "queue_pending": len(q.get("queue_pending", [])),
             "vram_free_gb": vram_free_gb,
             "vram_total_gb": vram_total_gb,
+            "torch_gb": round(devs[0].get("torch_vram_total", 0) / (1024**3), 1) if devs else 0,
         }
     except Exception as e:
         return {"online": False, "ref2va_ready": False, "error": str(e)}
@@ -74,6 +81,52 @@ def _max_host_gpu_free_gb() -> float:
         return 0.0
 
 
+def has_room(health: dict, min_free_gb: float = 26.0) -> bool:
+    """Free memory for the models, or the models already in it (they fill the card themselves)."""
+    return bool(health.get("online")) and ((health.get("vram_free_gb") or 0.0) >= min_free_gb or (health.get("torch_gb") or 0.0) >= 10)
+
+
+@contextlib.contextmanager
+def rendering(on_status: Callable[[str], None]):
+    """One video at a time across every studio on this server: they share one ComfyUI, and changing its GPU restarts it."""
+    with open(RENDER_LOCK, "w") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            on_status("Waiting for another video to finish")
+            fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
+def wait_for_gpu(on_status: Callable[[str], None], minutes: float = 30.0) -> None:
+    """A GPU with room, or say so: others use this server's GPUs too."""
+    deadline = time.monotonic() + minutes * 60
+    while True:
+        health = ensure_comfyui_free_gpu(on_status=on_status)
+        if has_room(health):
+            return
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"No GPU was free for {minutes:.0f} minutes. Please try again later.")
+        on_status("Waiting for a free GPU (others are using them)")
+        time.sleep(20)
+
+
+def forget(avatar_id: str = "", job_id: str = "") -> None:
+    """Delete the copies of an avatar's files and a job's clips that ComfyUI keeps, and its memory of the prompts."""
+    if avatar_id:
+        shutil.rmtree(COMFYUI_INPUT_DIR / "digital_avatar" / avatar_id, ignore_errors=True)
+    if job_id:
+        for f in (COMFYUI_OUTPUT_DIR / "digital_avatar").glob(f"{job_id}_c*"):
+            f.unlink(missing_ok=True)
+
+
+def forget_prompt(prompt_id: str) -> None:
+    try:
+        requests.post(f"{COMFYUI_URL}/history", json={"delete": [prompt_id]}, timeout=5)
+    except requests.RequestException:
+        pass
+
+
 def ensure_comfyui_free_gpu(
     min_free_gb: float = 26.0,
     on_status: Optional[Callable[[str], None]] = None,
@@ -82,7 +135,7 @@ def ensure_comfyui_free_gpu(
     automatically restart comfyui-h3.service so it picks the freest GPU."""
     health = check_comfyui_health()
     cur_free = health.get("vram_free_gb") or 0.0
-    if health.get("online") and cur_free >= min_free_gb:
+    if has_room(health, min_free_gb):
         return health
     if health.get("online") and (health.get("queue_running", 0) > 0 or health.get("queue_pending", 0) > 0):
         return health
