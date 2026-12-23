@@ -7,14 +7,14 @@ HeyGen-like AI avatar web app powered by MiniMax-H3 `ref2va` on ComfyUI and Gemi
 - [ ] **MiniMax API: scripts over 15 s.** Split a long script into takes and join them, as for our own renders; offer the API when no GPU has 26 GB free. Uploads are stored in the United States with no fixed deletion date (privacy policy, 22 Dec; the note by "Made by" says so); it gives no promise not to train on them.
 
 ## Waiting
-- [ ] **Team studio on :8190 has no sign-in.** Anyone on the internal network can open it and see our own test faces and voices. The pilot copy does not depend on it. (waiting: leondgarse, who opens it directly)
-  - Next: `--host 127.0.0.1` in `digital-avatar.service`, then `ssh -L 8190:localhost:8190 a100`.
 
 ## Later
 - [ ] **Add provenance watermarking and audit logging.** Embed C2PA Content Credentials (`c2patool`) and/or invisible audio watermarks (e.g. AudioSeal) in `backend/media.py`, optional visible `AI Generated` badge for unverified tiers, and structured audit logs (`user_id`, `avatar_id`, script hash, moderation verdict, timestamp).
 - [ ] **Add optional 1080p/fast preview presets and multi-GPU worker support.** Add a fast `768x448` preview preset in `backend/config.py` and allow parallel ComfyUI workers across free A100 GPUs.
 
 ## Done
+- [x] **Team studio on :8190 has no sign-in.** Anyone on the internal network can open it and see our own test faces and voices. The pilot copy does not depend on it. — 127.0.0.1 in digital-avatar.service on a100 (2026-12-23) (2026-12-23)
+  - Next: `--host 127.0.0.1` in `digital-avatar.service`, then `ssh -L 8190:localhost:8190 a100`.
 - [x] **Closed ports and separate files (before a customer uses it).** Decided 23 Dec: the login comes from case-demos' Pilots page, so the studio needs no accounts of its own. All of it waits until the customer wants to go on; what the pilot page needs is in case-demos `TODO.md`. — bbd754c: :8188 on 127.0.0.1, the pilot's own service, socket and data folder; :8190 (the team's studio) still open inside the network (2026-12-23) (2026-12-23)
   - Next: `:8188` on `127.0.0.1`, `:8190` open only to that gateway (both answer anyone on the internal network now); a second studio with its own empty `AVATAR_DATA_DIR` for the customer (a copy like that made the 23 Dec recording); `/media` serves only avatars and videos, not the whole data folder (`minimax_usage.json` included); a rate limit.
   - Files kept apart per person only if the customer's own staff must not see each other's.

@@ -39,4 +39,7 @@ A second copy of the same code, `deploy/digital-avatar-pilot.service`, with its 
   Its finished videos are deleted in the library.
 - **Turns:** both studios share one ComfyUI. A lock file lets one video render at a time, whichever studio it comes from.
 
-ComfyUI (`:8188`) has no sign-in and listens on 127.0.0.1 only; for its own page use `ssh -L 8188:localhost:8188 a100`.
+Neither ComfyUI (`:8188`) nor the team studio (`:8190`) has a sign-in; both listen on 127.0.0.1 only. For ComfyUI's own page use `ssh -L 8188:localhost:8188 a100`.
+
+The pilot page loads case-demos' `site.css`, `prefs.js` and `site.js` for the banner and the theme (`html.studio-pilot` in `styles.css` maps
+the colours); the team studio keeps its own dark look. A new class name must not exist in `site.css`: use `st-`.
