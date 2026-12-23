@@ -10,7 +10,7 @@ const state = {
 };
 
 const $ = (sel) => document.querySelector(sel);
-const PILOT = document.body.classList.contains("pilot");   // a customer's pilot: the server leaves some controls out of the page
+const PILOT = document.documentElement.classList.contains("pilot");   // a customer's pilot: the server leaves some controls out of the page
 const val = (sel, none = "") => ($(sel) ? $(sel).value : none);
 const on = (sel, none) => ($(sel) ? $(sel).checked : none);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -73,7 +73,7 @@ function avatarTagsSummary(av) {
 function renderStudioAvatarStrip() {
   const el = $("#studio-avatar-strip");
   if (!state.avatars.length) {
-    el.innerHTML = `<div class="muted small" style="padding:12px 4px;grid-column:1/-1;">No avatars yet. Click <b>+ New Avatar</b> to upload your photos & voice.</div>`;
+    el.innerHTML = `<div class="st-muted st-small" style="padding:12px 4px;grid-column:1/-1;">No avatars yet. Click <b>+ New Avatar</b> to upload your photos & voice.</div>`;
     $("#selected-avatar-tags").textContent = "No avatar selected";
     return;
   }
@@ -109,7 +109,7 @@ function renderAvatarsGrid() {
   $("#nav-avatar-count").textContent = state.avatars.length;
   const el = $("#avatars-grid");
   if (!state.avatars.length) {
-    el.innerHTML = `<div class="card muted">No avatars created yet. Click <b>+ Create Avatar</b> above to clone your first avatar from photos, video, and voice.</div>`;
+    el.innerHTML = `<div class="st-card st-muted">No avatars created yet. Click <b>+ Create Avatar</b> above to clone your first avatar from photos, video, and voice.</div>`;
     return;
   }
   el.innerHTML = state.avatars
@@ -122,11 +122,11 @@ function renderAvatarsGrid() {
           </div>
           <div class="grid-body">
             <div class="grid-title">${escapeHtml(av.name)}</div>
-            <div class="muted small">${escapeHtml(av.description || avatarTagsSummary(av))}</div>
-            <div class="muted small">${avatarTagsSummary(av)}</div>
+            <div class="st-muted st-small">${escapeHtml(av.description || avatarTagsSummary(av))}</div>
+            <div class="st-muted st-small">${avatarTagsSummary(av)}</div>
             <div class="grid-footer">
-              <button class="btn btn-primary btn-sm use-avatar-btn" data-id="${av.id}">Use in Studio</button>
-              <button class="btn btn-secondary btn-sm edit-avatar-btn" data-id="${av.id}">Manage Media</button>
+              <button class="st-btn btn-primary btn-sm use-avatar-btn" data-id="${av.id}">Use in Studio</button>
+              <button class="st-btn btn-secondary btn-sm edit-avatar-btn" data-id="${av.id}">Manage Media</button>
             </div>
           </div>
         </div>`;
@@ -149,12 +149,12 @@ function renderVideosGrid() {
   $("#nav-video-count").textContent = state.jobs.length;
   const el = $("#videos-grid");
   if (!state.jobs.length) {
-    el.innerHTML = `<div class="card muted">No generated videos yet. Go to <b>Create Video</b> to render your first clip.</div>`;
+    el.innerHTML = `<div class="st-card st-muted">No generated videos yet. Go to <b>Create Video</b> to render your first clip.</div>`;
     return;
   }
   el.innerHTML = state.jobs
     .map((job) => {
-      const thumb = job.thumbnail ? `<img src="api/media/${job.thumbnail}" alt="" />` : `<div class="muted small">${job.status}</div>`;
+      const thumb = job.thumbnail ? `<img src="api/media/${job.thumbnail}" alt="" />` : `<div class="st-muted st-small">${job.status}</div>`;
       const videoUrl = job.output_video ? `api/media/${job.output_video}` : "";
       return `
         <div class="grid-card">
@@ -164,18 +164,18 @@ function renderVideosGrid() {
               <div class="grid-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(job.title)}</div>
               <span class="status-pill status-${job.status}">${job.status}</span>
             </div>
-            <div class="muted small">${escapeHtml(job.avatar_name)} · ${job.aspect_ratio}${job.duration ? ` · ${job.duration}s` : ""}</div>
+            <div class="st-muted st-small">${escapeHtml(job.avatar_name)} · ${job.aspect_ratio}${job.duration ? ` · ${job.duration}s` : ""}</div>
             <div><span class="model-tag" title="The model that made this video">${escapeHtml(job.model)}</span></div>
-            <div class="muted small">${escapeHtml(job.message)}</div>
-            ${job.speech ? `<div class="small ${job.speech.startsWith("Speech differs") ? "speech-bad" : "muted"}">${escapeHtml(job.speech)}</div>` : ""}
+            <div class="st-muted st-small">${escapeHtml(job.message)}</div>
+            ${job.speech ? `<div class="st-small ${job.speech.startsWith("Speech differs") ? "speech-bad" : "st-muted"}">${escapeHtml(job.speech)}</div>` : ""}
             <div class="grid-footer">
               ${
                 videoUrl
-                  ? `<button class="btn btn-primary btn-sm play-job-btn" data-id="${job.id}">▶ Play</button>
-                     <a class="btn btn-secondary btn-sm" href="${videoUrl}" download="${job.id}.mp4">⬇ MP4</a>`
-                  : `<button class="btn btn-secondary btn-sm track-job-btn" data-id="${job.id}">Track</button>`
+                  ? `<button class="st-btn btn-primary btn-sm play-job-btn" data-id="${job.id}">▶ Play</button>
+                     <a class="st-btn btn-secondary btn-sm" href="${videoUrl}" download="${job.id}.mp4">⬇ MP4</a>`
+                  : `<button class="st-btn btn-secondary btn-sm track-job-btn" data-id="${job.id}">Track</button>`
               }
-              <button class="btn btn-ghost danger btn-sm del-job-btn" data-id="${job.id}" style="margin-left:auto;">Delete</button>
+              <button class="st-btn btn-ghost st-danger btn-sm del-job-btn" data-id="${job.id}" style="margin-left:auto;">Delete</button>
             </div>
           </div>
         </div>`;
@@ -253,7 +253,7 @@ async function refreshHealth() {
     const h = await api("api/health");
     const dot = $("#health-dot");
     if (h.pilot) {
-      dot.className = "dot " + (h.ready ? "dot-ok" : "dot-err");
+      dot.className = "st-dot " + (h.ready ? "dot-ok" : "dot-err");
       $("#health-text").textContent = h.ready ? "Ready" : "Not ready";
       $("#health-meta").textContent = h.ready ? `${h.left_today} videos left today` : "The studio is starting or paused";
       $("#input-script").maxLength = h.max_script;
@@ -262,7 +262,7 @@ async function refreshHealth() {
     }
     const c = h.comfyui || {};
     $("#input-engine").options[1].disabled = !h.minimax;
-    dot.className = "dot " + (c.online && c.ref2va_ready ? "dot-ok" : c.online ? "dot-warn" : "dot-err");
+    dot.className = "st-dot " + (c.online && c.ref2va_ready ? "dot-ok" : c.online ? "dot-warn" : "dot-err");
     if (!c.online) {
       $("#health-text").textContent = "ComfyUI Offline";
       $("#health-meta").textContent = c.error || "Check comfyui-h3.service";
@@ -275,7 +275,7 @@ async function refreshHealth() {
       $("#health-meta").textContent = vram;
     }
   } catch {
-    $("#health-dot").className = "dot dot-err";
+    $("#health-dot").className = "st-dot dot-err";
     $("#health-text").textContent = "Backend Unreachable";
   }
 }
@@ -358,7 +358,7 @@ function renderModalAssets() {
           </div>`
         )
         .join("")
-    : `<span class="muted small">No photos uploaded yet.</span>`;
+    : `<span class="st-muted st-small">No photos uploaded yet.</span>`;
 
   $("#modal-videos-list").innerHTML = av.videos.length
     ? av.videos
@@ -371,20 +371,20 @@ function renderModalAssets() {
           </div>`
         )
         .join("")
-    : `<span class="muted small">No reference videos uploaded.</span>`;
+    : `<span class="st-muted st-small">No reference videos uploaded.</span>`;
 
   $("#modal-audios-list").innerHTML = av.audios.length
     ? av.audios
         .map(
           (a, i) => `
           <div class="audio-item">
-            <span class="small"><strong>Voice ${i + 1}</strong> (${a.duration || "?"}s)</span>
+            <span class="st-small"><strong>Voice ${i + 1}</strong> (${a.duration || "?"}s)</span>
             <audio controls src="api/media/${a.rel_path}"></audio>
-            <button class="btn btn-ghost danger btn-xs asset-del-btn" data-aid="${a.id}">✕</button>
+            <button class="st-btn btn-ghost st-danger btn-xs asset-del-btn" data-aid="${a.id}">✕</button>
           </div>`
         )
         .join("")
-    : `<span class="muted small">No voice clips uploaded (optional — upload or record 3–15s of speech to clone voice).</span>`;
+    : `<span class="st-muted st-small">No voice clips uploaded (optional — upload or record 3–15s of speech to clone voice).</span>`;
 
   $$("#avatar-modal .asset-del, #avatar-modal .asset-del-btn").forEach((btn) =>
     btn.addEventListener("click", async () => {
@@ -552,7 +552,7 @@ if ($("#btn-enhance")) $("#btn-enhance").addEventListener("click", async () => {
     });
     $("#prompt-preview-label").textContent = `${res.used_gemini ? "Gemini Director" : "Auto Plan"} · ${res.chunks.length} clip(s) · ${res.tag_summary}`;
     const lockHtml = res.style_lock
-      ? `<div class="preview-chunk" style="border-color:rgba(34,211,238,0.4);"><strong>🔒 Locked Style &amp; Mood (Shared Across All Clips)</strong>\n${escapeHtml(res.style_lock)}</div>`
+      ? `<div class="preview-chunk" style="border-color:var(--accent);"><strong>🔒 Locked Style &amp; Mood (Shared Across All Clips)</strong>\n${escapeHtml(res.style_lock)}</div>`
       : "";
     $("#prompt-preview-content").innerHTML =
       lockHtml +
