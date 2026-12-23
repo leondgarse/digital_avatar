@@ -25,7 +25,7 @@ function toast(msg, ms = 3200) {
 
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
-  if (res.status === 401) {   // signed out meanwhile
+  if (res.status === 401 || res.redirected) {   // signed out meanwhile
     location.reload();
     throw new Error("Please sign in again");
   }
@@ -73,7 +73,7 @@ function avatarTagsSummary(av) {
 function renderStudioAvatarStrip() {
   const el = $("#studio-avatar-strip");
   if (!state.avatars.length) {
-    el.innerHTML = `<div class="muted small" style="padding:12px 4px;">No avatars yet. Click <b>+ New Avatar</b> to upload your photos & voice.</div>`;
+    el.innerHTML = `<div class="muted small" style="padding:12px 4px;grid-column:1/-1;">No avatars yet. Click <b>+ New Avatar</b> to upload your photos & voice.</div>`;
     $("#selected-avatar-tags").textContent = "No avatar selected";
     return;
   }
