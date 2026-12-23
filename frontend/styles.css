@@ -548,3 +548,5 @@ textarea { resize: vertical; line-height: 1.5; }
 .studio-pilot .app-shell { max-width: 1720px; margin: 0 auto; min-height: calc(100vh - 57px); }
 .studio-pilot .sidebar { background: transparent; }
 .studio-pilot .toast { bottom: 84px; }   /* clear of the site's corner buttons */
+.studio-pilot .view-header.pilot-band.pilot-band { padding: 22px 24px; }   /* its look is in site.css, its picture in case-demos */
+.studio-pilot .view-header .btn-secondary { background: rgba(28, 21, 54, 0.82); border-color: rgba(255, 255, 255, 0.35); }
