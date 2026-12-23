@@ -141,7 +141,7 @@ class Pilot(unittest.TestCase):
             self.assertNotIn(word, page)
         self.assertIn("consent-step", page)
         self.assertIn('class="topbar"', page)   # the site's banner and theme
-        self.assertIn('class="pilot"', page)
+        self.assertIn('class="studio-pilot"', page)
         self.assertEqual(pilot.message("Chunk 1/2, take 2: Denoising step 3/4..."), "Clip 1 of 2, try 2: Making the picture and the voice")
         self.assertEqual(pilot.message("Current GPU only has 3 GB free; switching ComfyUI"), "Getting ready")
         with mock.patch.object(pilot, "ON", False):

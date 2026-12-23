@@ -10,7 +10,7 @@ const state = {
 };
 
 const $ = (sel) => document.querySelector(sel);
-const PILOT = document.documentElement.classList.contains("pilot");   // a customer's pilot: the server leaves some controls out of the page
+const PILOT = document.documentElement.classList.contains("studio-pilot");   // a customer's pilot: the server leaves some controls out of the page
 const val = (sel, none = "") => ($(sel) ? $(sel).value : none);
 const on = (sel, none) => ($(sel) ? $(sel).checked : none);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));

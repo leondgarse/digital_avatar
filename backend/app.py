@@ -653,7 +653,7 @@ def serve_index() -> HTMLResponse:
     for name in ("styles.css", "app.js"):
         html = html.replace(f'"{name}"', f'"{name}?v={int((FRONTEND_DIR / name).stat().st_mtime)}"')
     if pilot.ON:
-        html = re.sub(r"<!-- team -->.*?<!-- /team -->", "", html, flags=re.S).replace('class="team"', 'class="pilot"', 1)
+        html = re.sub(r"<!-- team -->.*?<!-- /team -->", "", html, flags=re.S).replace('class="studio-team"', 'class="studio-pilot"', 1)
     else:
         html = re.sub(r"<!-- pilot -->.*?<!-- /pilot -->", "", html, flags=re.S)
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})

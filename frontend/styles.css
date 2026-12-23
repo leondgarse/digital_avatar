@@ -1,6 +1,6 @@
 /* Team studio: its own dark colours. In a customer's pilot the page loads case-demos' site.css and prefs.js, and these
    names follow the site's, so its colour and light or dark choice hold here too. The st- classes keep clear of site.css. */
-html.team {
+html.studio-team {
   color-scheme: dark;
   --bg: #0b0d12;
   --surface: #131722;
@@ -15,7 +15,7 @@ html.team {
   --warn: #f59e0b;
   --danger: #ef4444;
 }
-html.pilot {
+html.studio-pilot {
   --surface: var(--panel);
   --surface-2: var(--soft);
   --border: var(--line);
@@ -27,8 +27,8 @@ html.pilot {
   --warn: #9a6410;
   --danger: #b23b3b;
 }
-@media (prefers-color-scheme: dark) { html.pilot:not([data-theme="light"]) { --warn: #e6b45c; --danger: #ef8f8f; } }
-html.pilot[data-theme="dark"] { --warn: #e6b45c; --danger: #ef8f8f; }
+@media (prefers-color-scheme: dark) { html.studio-pilot:not([data-theme="light"]) { --warn: #e6b45c; --danger: #ef8f8f; } }
+html.studio-pilot[data-theme="dark"] { --warn: #e6b45c; --danger: #ef8f8f; }
 :root { --radius: 14px; --primary-hover: color-mix(in srgb, var(--primary) 86%, var(--text)); }
 
 * { box-sizing: border-box; }
@@ -542,9 +542,9 @@ textarea { resize: vertical; line-height: 1.5; }
 .consent legend { padding: 0 6px; font-weight: 600; }
 .consent-option { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
 .consent p { margin: 8px 0 0; line-height: 1.5; }
-.pilot .asset-sections { display: flex; flex-direction: column; gap: 12px; }
-.pilot { --stage: var(--soft); }
-.pilot .st-card { overflow: visible; }
-.pilot .app-shell { max-width: 1720px; margin: 0 auto; min-height: calc(100vh - 57px); }
-.pilot .sidebar { background: transparent; }
-.pilot .toast { bottom: 84px; }   /* clear of the site's corner buttons */
+.studio-pilot .asset-sections { display: flex; flex-direction: column; gap: 12px; }
+.studio-pilot { --stage: var(--soft); }
+.studio-pilot .st-card { overflow: visible; }
+.studio-pilot .app-shell { max-width: 1720px; margin: 0 auto; min-height: calc(100vh - 57px); }
+.studio-pilot .sidebar { background: transparent; }
+.studio-pilot .toast { bottom: 84px; }   /* clear of the site's corner buttons */
