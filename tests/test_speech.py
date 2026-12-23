@@ -35,6 +35,23 @@ class Compare(unittest.TestCase):
             self.assertFalse(tail, heard)
 
 
+class OneWord(unittest.TestCase):
+    def test_only_a_single_changed_word(self):
+        self.assertEqual(speech.one_word(STUDIO, STUDIO.replace("voice clip", "voice excerpt")), (20, 20))
+        for heard in (STUDIO, STUDIO + " Bye.", STUDIO.replace("clip", "excerpt").replace("photo", "dinner"),
+                      STUDIO.replace("voice clip", "excerpt of it")):
+            self.assertIsNone(speech.one_word(STUDIO, heard), heard)
+
+    def test_second_hearing(self):
+        import numpy as np
+        heard = STUDIO.replace("voice clip", "voice excerpt")
+        for again, right in (("and a short voice clip, type your script,", True), ("a short voice clip.", True), ("a short voice excerpt, type", False),
+                             ("", False), ("a clip", False)):
+            with mock.patch.object(speech, "pauses", return_value=[4.0, 8.0]), \
+                    mock.patch.object(speech, "hear", return_value=(again, "English")):
+                self.assertIs(speech.said_after_all(np.zeros(speech.RATE * 11), STUDIO, heard, None), right, again)
+
+
 class Takes(unittest.TestCase):
     def run_job(self, results):
         from backend import app, storage

@@ -111,6 +111,39 @@ def pauses(audio: np.ndarray, shortest: float = 0.1) -> list[float]:
     return out
 
 
+def one_word(script: str, heard: str) -> tuple[int, int] | None:
+    """(place in the script, place in what was heard) when the only fault is one word that became another."""
+    a, b = words(script), words(heard)
+    found = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op != "equal" and compare(" ".join(a[i1:i2]), " ".join(b[j1:j2]))[0]:
+            found.append((i1, j1) if op == "replace" and i2 - i1 == j2 - j1 == 1 else None)
+    return found[0] if len(found) == 1 else None
+
+
+def said_after_all(audio: np.ndarray, script: str, heard: str, lang: str | None) -> bool:
+    """Hear the stretch around one doubtful word by itself: is the script's word there, next to one of its own neighbours?
+    What the recogniser hears depends on where the sound is cut, so a few cuts are tried."""
+    at = one_word(script, heard)
+    if at is None:
+        return False
+    a, total = words(script), len(audio) / RATE
+    near = (at[1] + 0.5) / len(words(heard)) * total   # a guess from the word count, so leave room on both sides
+    stops = pauses(audio)
+    pairs = [a[k:k + 2] for k in (at[0] - 1, at[0]) if k >= 0 and k + 2 <= len(a)]
+    tried = set()
+    for before, after in ((2.5, 0.8), (1.2, 0.8), (2.5, 2.5)):
+        t0 = max([p for p in stops if p <= near - before], default=0.0)
+        t1 = min([p for p in stops if p >= near + after], default=total)
+        if (t0, t1) in tried or t1 - t0 > 0.9 * total:   # the whole clip again would only give the same answer
+            continue
+        tried.add((t0, t1))
+        got = words(hear(audio[int(t0 * RATE):int(t1 * RATE)], lang)[0])
+        if any(got[k:k + 2] in pairs for k in range(len(got))):
+            return True
+    return False
+
+
 def check(path: Path, script: str) -> Check:
     """Hear a clip and compare. An added ending is cut into <name>_cut.mp4, only where what is left says the script."""
     if not words(script):
@@ -139,6 +172,8 @@ def check(path: Path, script: str) -> Check:
                                 "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
                                 "-movflags", "+faststart", str(out)], check=True)
                 return Check(out, text, cut=round(len(audio) / RATE - frames / 24, 2))
+    if len(faults) == 1 and said_after_all(audio, script, heard, lang):
+        return Check(path, heard)
     return Check(path, heard, faults)
 
 
