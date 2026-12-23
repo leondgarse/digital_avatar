@@ -3,9 +3,6 @@
 HeyGen-like AI avatar web app powered by MiniMax-H3 `ref2va` on ComfyUI and Gemini AI Director; service config and architecture live in `README.md`.
 
 ## Next
-- [ ] **Closed ports and separate files (before a customer uses it).** Decided 23 Dec: the login comes from case-demos' Pilots page, so the studio needs no accounts of its own. All of it waits until the customer wants to go on; what the pilot page needs is in case-demos `TODO.md`. (waiting: the customer's interest)
-  - Next: `:8188` on `127.0.0.1`, `:8190` open only to that gateway (both answer anyone on the internal network now); a second studio with its own empty `AVATAR_DATA_DIR` for the customer (a copy like that made the 23 Dec recording); `/media` serves only avatars and videos, not the whole data folder (`minimax_usage.json` included); a rate limit.
-  - Files kept apart per person only if the customer's own staff must not see each other's.
 - [ ] **Add input moderation gate for uploads, scripts, and directions.** Implement `backend/moderation.py` to screen uploaded avatar photos/video frames (local NSFW classifier such as NudeNet or Falconsai) and script/direction text (Gemini safety or local Guard model on `llama-router :8080`) for NSFW, CSAM, fraud/impersonation, hate speech, violence, and illegal content.
   - Why: Must block abusive inputs before disk storage or GPU scheduling; raise a hard `ContentPolicyError` (HTTP 400) with no fallback to `_build_deterministic_prompt` in `backend/director.py`.
 - [ ] **Add post-generation output NSFW keyframe check.** Sample 1–2 fps keyframes from rendered MP4s in `backend/app.py` before moving outputs to `videos/` and exposing `/media/videos/<job_id>.mp4`; quarantine/delete flagged clips.
@@ -14,6 +11,11 @@ HeyGen-like AI avatar web app powered by MiniMax-H3 `ref2va` on ComfyUI and Gemi
   - Why: Non-consensual impersonation (NCII, scams, public figures) is the primary legal risk for avatar/voice cloning apps.
 
 - [ ] **MiniMax API: scripts over 15 s.** Split a long script into takes and join them, as for our own renders; offer the API when no GPU has 26 GB free. Uploads are stored in the United States with no fixed deletion date (privacy policy, 22 Dec; the note by "Made by" says so); it gives no promise not to train on them.
+
+## Waiting
+- [ ] **Closed ports and separate files (before a customer uses it).** Decided 23 Dec: the login comes from case-demos' Pilots page, so the studio needs no accounts of its own. All of it waits until the customer wants to go on; what the pilot page needs is in case-demos `TODO.md`. (waiting: the customer's interest)
+  - Next: `:8188` on `127.0.0.1`, `:8190` open only to that gateway (both answer anyone on the internal network now); a second studio with its own empty `AVATAR_DATA_DIR` for the customer (a copy like that made the 23 Dec recording); `/media` serves only avatars and videos, not the whole data folder (`minimax_usage.json` included); a rate limit.
+  - Files kept apart per person only if the customer's own staff must not see each other's.
 
 ## Later
 - [ ] **Add provenance watermarking and audit logging.** Embed C2PA Content Credentials (`c2patool`) and/or invisible audio watermarks (e.g. AudioSeal) in `backend/media.py`, optional visible `AI Generated` badge for unverified tiers, and structured audit logs (`user_id`, `avatar_id`, script hash, moderation verdict, timestamp).
