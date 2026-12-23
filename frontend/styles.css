@@ -549,5 +549,4 @@ textarea { resize: vertical; line-height: 1.5; }
 .studio-pilot .sidebar { background: transparent; }
 .studio-pilot .toast { bottom: 84px; }   /* clear of the site's corner buttons */
 .studio-pilot .view-header.pilot-band.pilot-band { padding: 22px 24px; }   /* its look is in site.css, its picture in case-demos */
-.studio-pilot .view-header .btn-secondary { background: rgba(28, 21, 54, 0.82); border-color: rgba(255, 255, 255, 0.35); color: #fff; }
 @media (min-width: 901px) { .studio-pilot .view-header .band-pic { right: 150px; } }   /* clear of the button */
